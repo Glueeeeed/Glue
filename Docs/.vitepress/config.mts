@@ -21,7 +21,11 @@ export default defineConfig({
             { text: 'Getting Started & Installation', link: '/guide/getting-started' },
             { text: 'Syntax, Types & Mutability', link: '/guide/syntax-and-types' },
             { text: 'Control Flow & Conditions', link: '/guide/control-flow' },
-            { text: 'Functions & I/O', link: '/guide/functions-and-io' },
+            { text: 'Arrays', link: '/guide/arrays' },
+            { text: 'Functions', link: '/guide/functions' },
+            { text: 'Input & Output', link: '/guide/io' },
+            { text: 'Imports', link: '/guide/imports' },
+            { text: 'Core Library', link: '/guide/core-library' },
             { text: 'Null Safety & Type Narrowing', link: '/guide/null-safety' }
           ]
         }
