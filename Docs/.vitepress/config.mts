@@ -1,6 +1,7 @@
 import { defineConfig } from 'vitepress'
 
 export default defineConfig({
+  base: "/glue/",
   title: "Glue Lang",
   description: "Documentation for Glue, a minimalist, procedural programming language",
   lang: 'en-US',
