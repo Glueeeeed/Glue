@@ -852,27 +852,6 @@ llvm::Value *CodeGenerator::visitFunction(const ASTNode *node) {
         return buffer;
     }
 
-    if (functionName == "toInt") {
-        llvm::Value *strVal = visitExpression(node->children[0].get());
-        auto atoiFunc = module->getOrInsertFunction(
-            "atoi", llvm::FunctionType::get(builder.getInt32Ty(), {builder.getPtrTy()}, false));
-        return builder.CreateCall(atoiFunc, {strVal});
-    }
-
-    if (functionName == "toDouble") {
-        llvm::Value *strVal = visitExpression(node->children[0].get());
-        auto atofFunc = module->getOrInsertFunction(
-            "atof", llvm::FunctionType::get(builder.getDoubleTy(), {builder.getPtrTy()}, false));
-        return builder.CreateCall(atofFunc, {strVal});
-    }
-
-    if (functionName == "toFloat") {
-        llvm::Value *strVal = visitExpression(node->children[0].get());
-        auto atofFunc = module->getOrInsertFunction(
-            "atof", llvm::FunctionType::get(builder.getDoubleTy(), {builder.getPtrTy()}, false));
-        llvm::Value *dVal = builder.CreateCall(atofFunc, {strVal});
-        return builder.CreateFPTrunc(dVal, builder.getFloatTy());
-    }
 
     if (functionName == "random") {
         llvm::Value *minVal = visitExpression(node->children[0].get());

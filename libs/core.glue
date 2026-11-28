@@ -1,17 +1,104 @@
+/*g
+    Glue Core Library
+    Core functions for Glue 
 
-externo func bool eq(string str1, string str2);
+    Created By Glueeed 
+g*/
 
+
+/*g
+    External functions from the C runtime
+g*/
+
+
+externo func bool glue_eq(string str1, string str2);
 externo func glue_abortar(string msg);
+externo func bool glue_is_numeric(string value);
+externo func int glue_string_to_int(string value);
+externo func int glue_double_to_int(double value);
+externo func int glue_float_to_int(float value);
+externo func double glue_string_to_double(string value);
+externo func double glue_int_to_double(int value);
+externo func float glue_string_to_float(string value);
+externo func float glue_int_to_float(int value);
 
+
+
+
+
+/*g
+    Glue library functions
+g*/
+
+// Checks whether two strings are equal.
 func boolean equals(string str1, string str2) {
-    return eq(str1, str2);
+    return glue_eq(str1, str2);
 }
 
+// Aborts execution with the given error message.
 func abortar(string msg) {
     glue_abortar(msg);
 }
 
 
+// Checks whether the value is a numeric type
+func boolean isNumeric(string value) {
+    return glue_is_numeric(value);
+}
+
+func boolean isNumeric(int value) {
+    return true;
+}
+func boolean isNumeric(double value) {
+    return true;
+}
+func boolean isNumeric(float value) {
+    return true;
+}
+
+
+// Parse to Int 
+func int toInt(string value) {
+    if (!isNumeric(value)) {
+        abortar("Cannot to parse: invalid number");
+    }
+
+    return glue_string_to_int(value);
+}
+
+func int toInt(double value) {
+    return glue_double_to_int(value);
+}
+
+func int toInt(float value) {
+    return glue_float_to_int(value);
+}
+
+// Parse to Double
+func double toDouble(string value) {
+    if (!isNumeric(value)) {
+        abortar("Cannot to parse: invalid number");
+    }
+
+    return glue_string_to_double(value);
+}
+
+func double toDouble(int value) {
+    return glue_int_to_double(value);
+}
+
+// Parse to Float
+func float toFloat(string value) {
+    if (!isNumeric(value)) {
+        abortar("Cannot to parse: invalid number");
+    }
+
+    return glue_string_to_float(value);
+}
+
+func float toFloat(int value) {
+    return glue_int_to_float(value);
+}
 
 
 
