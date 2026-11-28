@@ -7,10 +7,10 @@ export default defineConfig({
 
   themeConfig: {
     nav: [
-      { text: 'Home', link: '/' },
-      { text: 'Guide', link: '/guide/getting-started' },
-      { text: 'Architecture', link: '/internals/compiler-architecture' },
-      { text: 'Examples', link: '/examples/code-samples' }
+      { text: 'Home', link: '/glue' },
+      { text: 'Guide', link: '/glue/guide/getting-started' },
+      { text: 'Architecture', link: '/glue/internals/compiler-architecture' },
+      { text: 'Examples', link: '/glue/examples/code-samples' }
     ],
 
     sidebar: {
@@ -18,15 +18,15 @@ export default defineConfig({
         {
           text: 'Language Guide',
           items: [
-            { text: 'Getting Started & Installation', link: '/guide/getting-started' },
-            { text: 'Syntax, Types & Mutability', link: '/guide/syntax-and-types' },
-            { text: 'Control Flow & Conditions', link: '/guide/control-flow' },
-            { text: 'Arrays', link: '/guide/arrays' },
-            { text: 'Functions', link: '/guide/functions' },
-            { text: 'Input & Output', link: '/guide/io' },
-            { text: 'Imports', link: '/guide/imports' },
-            { text: 'Core Library', link: '/guide/core-library' },
-            { text: 'Null Safety & Type Narrowing', link: '/guide/null-safety' }
+            { text: 'Getting Started & Installation', link: '/glue/guide/getting-started' },
+            { text: 'Syntax, Types & Mutability', link: '/glue/guide/syntax-and-types' },
+            { text: 'Control Flow & Conditions', link: '/glue/guide/control-flow' },
+            { text: 'Arrays', link: '/glue/guide/arrays' },
+            { text: 'Functions', link: '/glue/guide/functions' },
+            { text: 'Input & Output', link: '/glue/guide/io' },
+            { text: 'Imports', link: '/glue/guide/imports' },
+            { text: 'Core Library', link: '/glue/guide/core-library' },
+            { text: 'Null Safety & Type Narrowing', link: '/glue/guide/null-safety' }
           ]
         }
       ],
