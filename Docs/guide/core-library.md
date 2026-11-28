@@ -27,4 +27,4 @@ The library provides these helpers:
 
 String conversion functions validate string input with `isNumeric` and call `abortar` when it is invalid. The core library declares external runtime functions for string comparison, numeric checks and conversions, aborting, and random number generation.
 
-Console input and output functions such as `shout(...)` and `shin()` are language-provided and are documented in [Input & Output](/guide/functions-and-io); they are not defined in `core.glue`.
+Console input and output functions such as `shout(...)` and `shin()` are language-provided and are documented in [Input & Output](/guide/io); they are not defined in `core.glue`.
