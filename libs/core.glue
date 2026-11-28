@@ -49,15 +49,7 @@ func boolean isNumeric(string value) {
     return glue_is_numeric(value);
 }
 
-func boolean isNumeric(int value) {
-    return true;
-}
-func boolean isNumeric(double value) {
-    return true;
-}
-func boolean isNumeric(float value) {
-    return true;
-}
+
 
 
 // Parse to Int 

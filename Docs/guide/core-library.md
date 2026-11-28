@@ -19,7 +19,6 @@ The library provides these helpers:
 | `equals(string, string)` | Checks whether two strings are equal. |
 | `abortar(string)` | Stops execution and reports the supplied error message. |
 | `isNumeric(string)` | Checks whether a string represents a numeric value. |
-| `isNumeric(int)`, `isNumeric(double)`, `isNumeric(float)` | Overloads for numeric values; these return `true`. |
 | `toInt(string)`, `toInt(double)`, `toInt(float)` | Converts a string or floating-point value to `int`. |
 | `toDouble(string)`, `toDouble(int)` | Converts a string or integer to `double`. |
 | `toFloat(string)`, `toFloat(int)` | Converts a string or integer to `float`. |
