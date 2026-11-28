@@ -1,0 +1,17 @@
+
+externo func bool eq(string str1, string str2);
+
+externo func glue_abortar(string msg);
+
+func boolean equals(string str1, string str2) {
+    return eq(str1, str2);
+}
+
+func abortar(string msg) {
+    glue_abortar(msg);
+}
+
+
+
+
+

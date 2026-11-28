@@ -86,7 +86,19 @@ void CodeGenerator::generateCode(const std::vector<const ASTNode*>& roots) {
 }
 
 llvm::FunctionType *CodeGenerator::buildLLVMFunctionType(const ASTNode *node, std::string &outFuncName) {
-    outFuncName = (node->value == "Main") ? "main" : node->value;
+    const std::string sourceName = (node->value == "Main") ? "main" : node->value;
+    if (node->type == NodeType::EXTERNAL_FUNCTION_DECLARATION) {
+        outFuncName = sourceName;
+    } else {
+        std::vector<std::string> parameterTypeNames;
+        const ASTNode *paramsNode = (node->children.size() > 1) ? node->children[1].get() : nullptr;
+        if (paramsNode) {
+            for (const auto& param : paramsNode->children) {
+                parameterTypeNames.push_back(param->children[1]->value);
+            }
+        }
+        outFuncName = mangleFunctionName(sourceName, parameterTypeNames);
+    }
 
     std::string returnTypeName = (!node->children.empty() && node->children[0]->type == NodeType::TYPE)
                                      ? node->children[0]->value
@@ -824,7 +836,7 @@ void CodeGenerator::visitAssignment(const ASTNode *node) {
 }
 
 llvm::Value *CodeGenerator::visitFunction(const ASTNode *node) {
-    std::string functionName = node->value;
+    std::string functionName = node->resolvedFunctionName.empty() ? node->value : node->resolvedFunctionName;
 
 
     if (functionName == "shin") {
@@ -1053,21 +1065,6 @@ llvm::Value *CodeGenerator::visitFunction(const ASTNode *node) {
         return builder.CreateCall(printfFunc, args);
     }
 
-    if (functionName == "abortar") {
-        const ASTNode *arg = node->children[0].get();
-
-
-        if (arg->type != NodeType::STRING) {
-            expect("Compile Error: argument '" + arg->value + "' must be a string");
-        }
-
-        llvm::Value* str = builder.CreateGlobalString(arg->value);
-        llvm::FunctionType* abortarType = llvm::FunctionType::get(builder.getVoidTy(), { builder.getPtrTy() }, false);
-
-        auto abortarFunc = module->getOrInsertFunction("glue_abortar", abortarType);
-
-        return builder.CreateCall(abortarFunc, {str});
-    }
 
     llvm::Function *callee = module->getFunction(functionName);
     if (!callee) {
@@ -1077,6 +1074,13 @@ llvm::Value *CodeGenerator::visitFunction(const ASTNode *node) {
 
     std::vector<llvm::Value *> args;
     llvm::FunctionType *calleeType = callee->getFunctionType();
+    auto castIntegerArgument = [&](llvm::Value* value, llvm::Type* targetType) {
+        if (value && targetType && value->getType()->isIntegerTy() && targetType->isIntegerTy() &&
+            value->getType()->getIntegerBitWidth() != targetType->getIntegerBitWidth()) {
+            return builder.CreateIntCast(value, targetType, true, "arg_cast");
+        }
+        return value;
+    };
 
     for (size_t i = 0; i < node->children.size(); ++i) {
         const ASTNode *argNode = node->children[i].get();
@@ -1094,6 +1098,8 @@ llvm::Value *CodeGenerator::visitFunction(const ASTNode *node) {
             } else {
                 argVal = visitExpression(argNode);
                 if (argVal && !argVal->getType()->isStructTy()) {
+                    auto *nullableType = llvm::cast<llvm::StructType>(expectedParamType);
+                    argVal = castIntegerArgument(argVal, nullableType->getElementType(1));
                     llvm::Value *structVal = llvm::UndefValue::get(expectedParamType);
                     structVal = builder.CreateInsertValue(structVal, builder.getInt1(true), 0);
                     structVal = builder.CreateInsertValue(structVal, argVal, 1);
@@ -1105,6 +1111,7 @@ llvm::Value *CodeGenerator::visitFunction(const ASTNode *node) {
             if (argVal && expectedParamType && !expectedParamType->isStructTy() && argVal->getType()->isStructTy()) {
                 argVal = builder.CreateExtractValue(argVal, 1, "unboxed_arg");
             }
+            argVal = castIntegerArgument(argVal, expectedParamType);
         }
 
         if (argVal) {

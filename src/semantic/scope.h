@@ -22,6 +22,7 @@ struct SymbolInfo {
 
 class Scope {
     std::vector<std::unordered_map<std::string, SymbolInfo>> scopes;
+    std::vector<std::unordered_map<std::string, std::vector<SymbolInfo>>> functionScopes;
 
 public:
     Scope();
@@ -29,8 +30,10 @@ public:
     void exitScope();
 
     bool declare(const std::string& name, const SymbolInfo& info);
+    bool declareFunction(const std::string& name, const SymbolInfo& info);
     SymbolInfo* lookup(const std::string& name);
+    std::vector<SymbolInfo>* lookupFunctionOverloads(const std::string& name);
     SymbolInfo* lookupOriginal(const std::string& name);
 };
 
-#endif // GLUESCRIPTCOMPILER_SCOPE_H
+#endif

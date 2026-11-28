@@ -1,5 +1,7 @@
 #include "semantic.h"
 
+#include <algorithm>
+
 
 NodeType SemanticAnalyzer::mapStringToNodeType(std::string_view typeStr) const {
     static const std::unordered_map<std::string_view, NodeType> typeMap = {
@@ -44,7 +46,7 @@ SymbolInfo SemanticAnalyzer::buildFunctionSymbol(const ASTNode* node) {
                 pNullable = true;
                 pType.pop_back();
             }
-            info.args.push_back(pType);
+            info.args.push_back(canonicalFunctionType(pType));
             info.argsNullable.push_back(pNullable);
         }
     }
@@ -85,8 +87,26 @@ void SemanticAnalyzer::registerFunctionSignatures(const ASTNode* programNode) {
         const std::string& funcName = child->value;
         SymbolInfo info = buildFunctionSymbol(child.get());
 
-        if (!symbolTable.declare(funcName, info)) {
-            expect("Compile Error: function '" + funcName + "' is already declared",
+        std::vector<SymbolInfo>* overloads = symbolTable.lookupFunctionOverloads(funcName);
+        if (overloads) {
+            if (funcName == "main" || funcName == "Main") {
+                expect("Compile Error: function 'main' cannot be overloaded", child->line, child->column);
+            }
+            if (info.isExternalFunction || std::any_of(overloads->begin(), overloads->end(),
+                                                       [](const SymbolInfo& overload) { return overload.isExternalFunction; })) {
+                expect("Compile Error: externo function '" + funcName + "' cannot be overloaded",
+                       child->line, child->column);
+            }
+            for (const SymbolInfo& overload : *overloads) {
+                if (overload.args == info.args) {
+                    expect("Compile Error: function '" + funcName + "' is already declared with the same parameter types",
+                           child->line, child->column);
+                }
+            }
+        }
+
+        if (!symbolTable.declareFunction(funcName, info)) {
+            expect("Compile Error: function '" + funcName + "' conflicts with an existing declaration",
                    child->line, child->column);
         }
     }
@@ -162,11 +182,8 @@ bool SemanticAnalyzer::isExprNullable(const ASTNode* node) {
         }
 
         case NodeType::FUNCTION_CALL: {
-            SymbolInfo* info = symbolTable.lookup(node->value);
-            if (info) {
-                return info->isNullable;
-            }
-            return false;
+            SymbolInfo* info = visitFunctionCall(node);
+            return info && info->isNullable;
         }
 
         case NodeType::BINARY_OPERATION: {

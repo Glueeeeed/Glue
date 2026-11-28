@@ -41,6 +41,30 @@ enum class NodeType {
     BINARY_OPERATION
 };
 
+inline std::string canonicalFunctionType(std::string type) {
+    if (!type.empty() && type.back() == '?') {
+        type.pop_back();
+    }
+    if (type == "bool") {
+        return "boolean";
+    }
+    return type;
+}
+
+inline std::string mangleFunctionName(const std::string& name, const std::vector<std::string>& parameterTypes) {
+    if (name == "main" || name == "Main") {
+        return "main";
+    }
+
+    std::string mangled = "__glue_fn_" + std::to_string(name.size()) + "_" + name + "_" +
+                          std::to_string(parameterTypes.size());
+    for (const std::string& parameterType : parameterTypes) {
+        const std::string canonicalType = canonicalFunctionType(parameterType);
+        mangled += "_" + std::to_string(canonicalType.size()) + "_" + canonicalType;
+    }
+    return mangled;
+}
+
 struct ASTNode {
     mutable NodeType type;
     std::string value;
@@ -51,6 +75,7 @@ struct ASTNode {
     int line;
     int column;
     std::vector<std::unique_ptr<ASTNode>> children;
+    mutable std::string resolvedFunctionName;
 
     explicit ASTNode(NodeType t, std::string v = "", bool isconst = false, bool IsSticky = false, bool StickyUsed = false, bool isNullable = false, int l = 0, int c = 0)
         : type(t), isConst(isconst) , isSticky(IsSticky), stickyUsed(StickyUsed) , isNullable(isNullable), value(std::move(v)), line(l), column(c) {}

@@ -1,6 +1,8 @@
 #include "semantic.h"
 #include "../parser/parser.h"
 #include "scope.h"
+#include <algorithm>
+#include <cstdlib>
 #include <sstream>
 
 // Priority order (lowest to highest):
@@ -205,7 +207,7 @@ NodeType SemanticAnalyzer::inferType(const ASTNode* node) {
 
     switch (node->type) {
         case NodeType::FUNCTION_CALL: {
-            visitFunctionCall(node);
+            SymbolInfo* functionInfo = visitFunctionCall(node);
 
             static const std::unordered_map<std::string_view, NodeType> builtins = {
                 {"shin", NodeType::STRING},{"toInt", NodeType::NUMBER}, {"random", NodeType::NUMBER},
@@ -217,8 +219,8 @@ NodeType SemanticAnalyzer::inferType(const ASTNode* node) {
                 return it->second;
             }
 
-            if (SymbolInfo* info = symbolTable.lookup(node->value)) {
-                return mapStringToNodeType(info->type);
+            if (functionInfo) {
+                return mapStringToNodeType(functionInfo->type);
             }
 
             expect("Compile Error: undefined function '" + node->value + "'", node->line, node->column);
@@ -503,8 +505,9 @@ void SemanticAnalyzer::visitAssignment(const ASTNode* node) {
     }
 }
 
-void SemanticAnalyzer::visitFunctionCall(const ASTNode* node) {
+SymbolInfo* SemanticAnalyzer::visitFunctionCall(const ASTNode* node) {
     std::string funcName = node->value;
+    node->resolvedFunctionName.clear();
 
 
     if (funcName == "random") {
@@ -513,83 +516,135 @@ void SemanticAnalyzer::visitFunctionCall(const ASTNode* node) {
 
 
 
-    if (funcName == "shout" || funcName == "shin"  || funcName == "random" || funcName == "toInt" || funcName == "toFloat" || funcName == "toDouble" || funcName == "abortar" ) {
-        return;
+    if (funcName == "shout" || funcName == "shin"  || funcName == "random" || funcName == "toInt" || funcName == "toFloat" || funcName == "toDouble" ) {
+        return nullptr;
     }
 
-    SymbolInfo* info = symbolTable.lookup(funcName);
-    if (!info) expect("Compile Error: function '" + funcName + "' is not declared", node->line, node->column);
-
-
-    if (node->children.size() != info->args.size()) {
-        expect("Compile Error: function '" + funcName + "' expects " + std::to_string(info->args.size()) +
-               " arguments, but " + std::to_string(node->children.size()) + " were provided", node->line, node->column);
-        return;
+    std::vector<SymbolInfo>* overloads = symbolTable.lookupFunctionOverloads(funcName);
+    if (!overloads) {
+        expect("Compile Error: function '" + funcName + "' is not declared", node->line, node->column);
+        return nullptr;
     }
 
-    for (size_t i = 0; i < node->children.size(); ++i) {
-        const auto* argNode = node->children[i].get();
-        NodeType inferredType = inferType(argNode);
-        bool argIsNullable = isExprNullable(argNode);
-        const std::string& expectedType = info->args[i];
-        bool expectedNullable = (i < info->argsNullable.size()) ? info->argsNullable[i] : false;
+    struct ViableOverload {
+        SymbolInfo* info;
+        int score;
+    };
+    std::vector<ViableOverload> viableOverloads;
 
-        if (info->isExternalFunction) {
-            const bool typeMatches = mapStringToNodeType(expectedType) == inferredType;
-            if (!typeMatches || argIsNullable) {
-                expect("Compile Error: argument " + std::to_string(i + 1) + " of externo function '" + funcName +
-                       "' must have exact non-nullable type '" + expectedType + "'",
-                       argNode->line, argNode->column);
-            }
-            if (expectedType == "int" && argNode->type == NodeType::NUMBER &&
-                !literalFitsInType(argNode->value, "int")) {
-                expect("Compile Error: integer argument does not fit in C int parameter " +
-                       std::to_string(i + 1) + " of function '" + funcName + "'",
-                       argNode->line, argNode->column);
-            }
+    for (SymbolInfo& overload : *overloads) {
+        if (node->children.size() != overload.args.size()) {
             continue;
         }
 
-        bool expectedIsInt = (expectedType == "byte" || expectedType == "small" || expectedType == "int" || expectedType == "long");
-        bool inferredIsInt = (inferredType == NodeType::NUMBER_BYTE || inferredType == NodeType::NUMBER_SMALL ||
-                              inferredType == NodeType::NUMBER || inferredType == NodeType::NUMBER_LONG);
+        bool matches = true;
+        int score = 0;
+        for (size_t i = 0; i < node->children.size(); ++i) {
+            const ASTNode* argNode = node->children[i].get();
+            const NodeType inferredType = inferType(argNode);
+            const bool argIsNullable = isExprNullable(argNode);
+            const std::string& expectedType = overload.args[i];
+            const NodeType expectedNodeType = mapStringToNodeType(expectedType);
+            const bool expectedNullable = i < overload.argsNullable.size() && overload.argsNullable[i];
 
-        if (!expectedIsInt || !inferredIsInt) {
-            if (!isCompatible(expectedType, inferredType)) {
-                expect("Compile Error: argument " + std::to_string(i + 1) + " of function '" + funcName +
-                       "' is of type " + nodeTypeToString(inferredType) + ", but expected type is '" + expectedType + "'",
-                       argNode->line, argNode->column);
+            if (overload.isExternalFunction) {
+                if (expectedNodeType != inferredType || argIsNullable ||
+                    (expectedType == "int" && argNode->type == NodeType::NUMBER &&
+                     !literalFitsInType(argNode->value, "int"))) {
+                    matches = false;
+                    break;
+                }
+                continue;
             }
-        } else if (expectedIsInt && inferredIsInt) {
-            bool isLiteral = (argNode->type == NodeType::NUMBER || argNode->type == NodeType::NUMBER_BYTE ||
-                              argNode->type == NodeType::NUMBER_SMALL || argNode->type == NodeType::NUMBER_LONG);
+
+            if (argNode->type == NodeType::NULO) {
+                if (expectedNullable) {
+                    continue;
+                }
+                matches = false;
+                break;
+            }
+
+            if (!expectedNullable && argIsNullable) {
+                matches = false;
+                break;
+            }
+
+            if (expectedNodeType == inferredType) {
+                continue;
+            }
+
+            const bool expectedIsInt = expectedType == "byte" || expectedType == "small" ||
+                                       expectedType == "int" || expectedType == "long";
+            const bool inferredIsInt = inferredType == NodeType::NUMBER_BYTE ||
+                                       inferredType == NodeType::NUMBER_SMALL ||
+                                       inferredType == NodeType::NUMBER ||
+                                       inferredType == NodeType::NUMBER_LONG;
+            if (!expectedIsInt || !inferredIsInt) {
+                matches = false;
+                break;
+            }
+
+            NodeType expectedIntegerType = NodeType::NUMBER;
+            if (expectedType == "byte") expectedIntegerType = NodeType::NUMBER_BYTE;
+            else if (expectedType == "small") expectedIntegerType = NodeType::NUMBER_SMALL;
+            else if (expectedType == "long") expectedIntegerType = NodeType::NUMBER_LONG;
+
+            const bool isLiteral = argNode->type == NodeType::NUMBER ||
+                                   argNode->type == NodeType::NUMBER_BYTE ||
+                                   argNode->type == NodeType::NUMBER_SMALL ||
+                                   argNode->type == NodeType::NUMBER_LONG;
+            const int expectedPriority = getTypePriority(expectedIntegerType);
+            const int inferredPriority = getTypePriority(inferredType);
             if (isLiteral) {
                 if (!literalFitsInType(argNode->value, expectedType)) {
-                    expect("Compile Error: literal value '" + argNode->value +
-                           "' does not fit in type '" + expectedType + "'",
-                           argNode->line, argNode->column);
+                    matches = false;
+                    break;
                 }
+                score += 1 + std::abs(expectedPriority - inferredPriority);
+            } else if (inferredPriority <= expectedPriority) {
+                score += 1 + expectedPriority - inferredPriority;
             } else {
-                NodeType expectedNodeType;
-                if (expectedType == "byte") expectedNodeType = NodeType::NUMBER_BYTE;
-                else if (expectedType == "small") expectedNodeType = NodeType::NUMBER_SMALL;
-                else if (expectedType == "int") expectedNodeType = NodeType::NUMBER;
-                else expectedNodeType = NodeType::NUMBER_LONG;
-
-                if (getTypePriority(inferredType) > getTypePriority(expectedNodeType)) {
-                    expect("Compile Error: argument " + std::to_string(i + 1) + " of function '" + funcName +
-                           "' is of type " + nodeTypeToString(inferredType) + ", but expected type is '" + expectedType +
-                           "' (narrowing conversion not allowed for non-literals)",
-                           argNode->line, argNode->column);
-                }
+                matches = false;
+                break;
             }
         }
 
-        if (!expectedNullable && argIsNullable) {
-            expect("Compile Error: cannot pass nullable value to non-nullable parameter " + std::to_string(i + 1) +
-                   " of function '" + funcName + "'", argNode->line, argNode->column);
+        if (matches) {
+            viableOverloads.push_back({&overload, score});
         }
     }
+
+    std::ostringstream argumentTypes;
+    for (size_t i = 0; i < node->children.size(); ++i) {
+        if (i > 0) argumentTypes << ", ";
+        argumentTypes << nodeTypeToString(inferType(node->children[i].get()));
+    }
+    const std::string argumentDescription = "(" + argumentTypes.str() + ")";
+
+    if (viableOverloads.empty()) {
+        expect("Compile Error: no matching overload for function '" + funcName + "' with argument types " +
+               argumentDescription, node->line, node->column);
+        return nullptr;
+    }
+
+    const int bestScore = std::min_element(viableOverloads.begin(), viableOverloads.end(),
+        [](const ViableOverload& left, const ViableOverload& right) { return left.score < right.score; })->score;
+    SymbolInfo* selected = nullptr;
+    for (const ViableOverload& candidate : viableOverloads) {
+        if (candidate.score != bestScore) continue;
+        if (selected) {
+            expect("Compile Error: call to overloaded function '" + funcName + "' is ambiguous for argument types " +
+                   argumentDescription, node->line, node->column);
+            return nullptr;
+        }
+        selected = candidate.info;
+    }
+
+    node->resolvedFunctionName = selected->isExternalFunction
+                                     ? funcName
+                                     : mangleFunctionName(funcName, selected->args);
+    return selected;
 }
 
 void SemanticAnalyzer::visitFunctionDeclaration(const ASTNode* node) {
@@ -624,8 +679,6 @@ void SemanticAnalyzer::visitFunctionDeclaration(const ASTNode* node) {
             info.argsNullable.push_back(pNullable);
         }
     }
-
-    symbolTable.declare(funcName, info);
 
     const ASTNode* bodyNode = node->children.back().get();
     bool isMain = (funcName == "main" || funcName == "Main");

@@ -1,0 +1,15 @@
+func int identify(int value) {
+    return value;
+}
+
+func string identify(string value) {
+    return value;
+}
+
+
+
+func int main() {
+    shout(identify(42));
+    shout(identify("overload"));
+    return 0;
+}
