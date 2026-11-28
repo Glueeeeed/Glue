@@ -853,22 +853,6 @@ llvm::Value *CodeGenerator::visitFunction(const ASTNode *node) {
     }
 
 
-    if (functionName == "random") {
-        llvm::Value *minVal = visitExpression(node->children[0].get());
-        llvm::Value *maxVal = visitExpression(node->children[1].get());
-
-        auto randFunc = module->getOrInsertFunction("rand", llvm::FunctionType::get(builder.getInt32Ty(), false));
-        llvm::Value *r = builder.CreateCall(randFunc);
-
-        // range = (max - min) + 1
-        llvm::Value *diff = builder.CreateSub(maxVal, minVal);
-        llvm::Value *range = builder.CreateAdd(diff, builder.getInt32(1));
-
-        // result = min + (rand() % range)
-        llvm::Value *mod = builder.CreateSRem(r, range);
-        return builder.CreateAdd(minVal, mod);
-    }
-
     if (functionName == "shout") {
         auto printfFunc = module->getOrInsertFunction(
             "printf", llvm::FunctionType::get(builder.getInt32Ty(), {builder.getPtrTy()}, true));

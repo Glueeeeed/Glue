@@ -516,7 +516,7 @@ SymbolInfo* SemanticAnalyzer::visitFunctionCall(const ASTNode* node) {
 
 
 
-    if (funcName == "shout" || funcName == "shin"  || funcName == "random" ) {
+    if (funcName == "shout" || funcName == "shin" ) {
         return nullptr;
     }
 

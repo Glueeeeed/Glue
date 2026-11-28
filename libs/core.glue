@@ -21,6 +21,9 @@ externo func double glue_string_to_double(string value);
 externo func double glue_int_to_double(int value);
 externo func float glue_string_to_float(string value);
 externo func float glue_int_to_float(int value);
+externo func int random_int(int min, int max);
+
+
 
 
 
@@ -100,5 +103,9 @@ func float toFloat(int value) {
     return glue_int_to_float(value);
 }
 
+// Random 
+func int random(int min, int max) {
+    return random_int(min,max);
+}
 
 

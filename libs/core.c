@@ -5,6 +5,7 @@
 #include <limits.h>
 #include <errno.h>
 #include <math.h>
+#include <time.h>
 
 /** 
 
@@ -14,6 +15,15 @@
     Created By Glueeed 
 
 */
+
+
+static void init_random(void) {
+    static int seeded = 0;
+    if (!seeded) {
+        srand((unsigned int)time(NULL));
+        seeded = 1;
+    }
+}
 
 
 int glue_eq(const char *str1, const char *str2) {
@@ -68,6 +78,18 @@ float glue_string_to_float(const char* value) {
 float glue_int_to_float(int value) {
       return (float) value;
 }
+
+
+int random_int(int min, int max) {
+    init_random();
+    if (min > max) {
+        int tmp = min;
+        min = max;
+        max = tmp;
+    }
+    return min + rand() % (max - min + 1);
+}
+
 
 
 
