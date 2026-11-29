@@ -23,6 +23,8 @@ The library provides these helpers:
 | `toDouble(string)`, `toDouble(int)` | Converts a string or integer to `double`. |
 | `toFloat(string)`, `toFloat(int)` | Converts a string or integer to `float`. |
 | `random(int, int)` | Returns a random integer for the given bounds. |
+| `getReason(T?)` | Retrieves an error message from the nulo structure. |
+ 
 
 String conversion functions validate string input with `isNumeric` and call `abortar` when it is invalid. The core library declares external runtime functions for string comparison, numeric checks and conversions, aborting, and random number generation.
 

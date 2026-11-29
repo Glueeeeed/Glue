@@ -251,6 +251,60 @@ int result = a sino b sino c sino 0;  // Result: 100 (first non-nulo value)
 The Nulo system ensures that null-related errors are caught at **compile time**, not runtime. By making nullability explicit in the type system and narrowing types through flow analysis, Glue eliminates an entire class of bugs without requiring manual null checks throughout the codebase.
 ::::
 
+## Error Handling
+
+Glue does not use exceptions such as `try`/`catch`. Instead, choose between returning a nullable value for a failure the caller can handle, or stopping the program for a fatal error.
+
+### Returning a Failure with `nulo`
+
+When an operation can fail but the program may continue, declare its result as nullable (`T?`). Return a value on success and `nulo` on failure. You can include a message with `nulo("...")`; both `nulo()` and `nulo("...")` are special return-value forms and can only be used directly in a `return` statement. The message must be a string literal. A plain `nulo` or `nulo()` represents a failure without a message.
+
+```c int? divide(int numerator, int denominator) {
+    if (denominator == 0) {
+        return nulo("Division by zero");
+    }
+    return numerator / denominator;
+}
+```
+
+The caller can use `sino` when a default value is enough. This is concise, but it does not inspect or report the failure reason:
+
+```c
+int result = divide(12, 0) sino -1;
+```
+
+To inspect the reason, import `core` and call `getReason` with the nullable value. It prints the stored message to standard output; it does not return a string. The core library provides overloads for `int?`, `long?`, `small?`, `byte?`, `float?`, `double?`, and `string?`. For a failure without a message, the printed line is empty.
+
+```c
+import core;
+
+func int main() {
+    int? result = divide(12, 0);
+    if (result == nulo) {
+        getReason(result); // Prints: Division by zero
+    } else {
+        shout("Result: ", result);
+    }
+    return 0;
+}
+```
+
+### Stopping for a Fatal Error with `abortar`
+
+Use `abortar(message)` when continuing would be unsafe or meaningless. It is provided by the `core` library, so add `import core;`. At runtime it writes `Atención: <message>` to standard error and terminates the process with exit code `1`. If the message is empty, the runtime reports `Unknown error` instead. Code after the call is not executed.
+
+```c
+import core;
+
+func int main() {
+    abortar("Configuration file is missing");
+    shout("This line is never reached");
+    return 0;
+}
+```
+
+Use nullable returns when the caller can choose what to do next; use `abortar` for unrecoverable failures. These are explicit error-handling paths, not exception handling.
+
 ## Nullable values in C `externo` functions
 
 Nullable values passed across the C boundary use a pointer to a C-compatible structure rather than passing a structure by value. This avoids relying on platform-specific structure argument and return conventions.
@@ -281,7 +335,7 @@ A nullable return uses a hidden output parameter at the start of the C function'
 void find_number(GlueNullableInt *result, int32_t key);
 ```
 
-```glue
+```c
 externo func int? find_number(int key);
 ```
 
