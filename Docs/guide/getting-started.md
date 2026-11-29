@@ -11,6 +11,12 @@ To build the Glue compiler, ensure you have the following installed on your mach
 - **C++ Compiler**: Supporting `C++20` standard (GCC 11+, Clang 13+, or MSVC 2019/2022)
 - **CMake**: Version `3.20` or higher
 - **LLVM & Clang**: Developer libraries, headers, and `clang` (LLVM 22 required)
+- **Visual Studio Code (Optional)**: `1.75` or higher
+
+:::info 
+Visual Studio Code is not required to build Glue, but it is recommended for editing Glue source code, you can download our official extension for Syntax Highlighting and Code Completion from GitHub.
+[Glue Lang Support Extension](https://github.com/Glueeeeed/Glue-VsCode/releases/tag/v0.0.6)
+::: 
 
 ::: warning
 LLVM 22 is required for all features and optimizations in Glue.

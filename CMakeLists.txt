@@ -1,3 +1,4 @@
+
 cmake_minimum_required(VERSION 3.20)
 project(GlueIR LANGUAGES C CXX)
 
@@ -84,6 +85,18 @@ add_executable(glue
 target_include_directories(glue PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
         ${LLVM_INCLUDE_DIRS}
+)
+
+set(GLUE_RUNTIME_SOURCE_PATH "${CMAKE_CURRENT_BINARY_DIR}/libs/runtime.c")
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/libs")
+configure_file(
+        "${CMAKE_CURRENT_SOURCE_DIR}/libs/runtime.c"
+        "${GLUE_RUNTIME_SOURCE_PATH}"
+        COPYONLY
+)
+file(TO_CMAKE_PATH "${GLUE_RUNTIME_SOURCE_PATH}" GLUE_RUNTIME_SOURCE_PATH)
+target_compile_definitions(glue PRIVATE
+        "GLUE_RUNTIME_SOURCE_PATH=\"${GLUE_RUNTIME_SOURCE_PATH}\""
 )
 
 llvm_map_components_to_libnames(llvm_libs core orcjit native irreader support)

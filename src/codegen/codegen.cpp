@@ -27,6 +27,10 @@
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
 
+#ifndef GLUE_RUNTIME_SOURCE_PATH
+#define GLUE_RUNTIME_SOURCE_PATH "../libs/runtime.c"
+#endif
+
 namespace {
 int runProcess(const std::vector<std::string>& arguments) {
     std::vector<char*> argv;
@@ -1091,7 +1095,7 @@ void CodeGenerator::compileAndRun(const std::string& outputBin, bool execute, st
     const std::string executable = outputBin;
 #endif
 
-    std::vector<std::string> compileArgs = {"clang", optimization, "gir.ll", "../libs/runtime.c"};
+    std::vector<std::string> compileArgs = {"clang", optimization, "gir.ll", GLUE_RUNTIME_SOURCE_PATH};
     compileArgs.insert(compileArgs.end(), linkCFiles.begin(), linkCFiles.end());
     compileArgs.push_back("-o");
     compileArgs.push_back(executable);
@@ -1140,9 +1144,7 @@ void CodeGenerator::runJit() {
     auto &jit = *jitResult;
 
     std::string runtimeObj = "runtime.o";
-    std::string runtimeSrc = "../libs/runtime.c";
-    std::string compileCmd = "clang -c -fPIC " + runtimeSrc + " -o " + runtimeObj;
-    if (system(compileCmd.c_str()) != 0) {
+    if (runProcess({"clang", "-c", "-fPIC", GLUE_RUNTIME_SOURCE_PATH, "-o", runtimeObj}) != 0) {
         std::cerr << "[Glue] JIT Error: failed to compile runtime.c!\n";
         return;
     }
@@ -1218,14 +1220,7 @@ void CodeGenerator::save() {
 }
 
 void CodeGenerator::run() {
-#if defined(_WIN32) || defined(_WIN64)
-    system("clang -O2 gir.ll -o glue_program.exe -llegacy_stdio_definitions");
-    system("glue_program.exe");
-    system("del gir.ll");
-#else
-    system("clang -O2 gir.ll ../libs/runtime.c -o glue_program && ./glue_program");
-    system("rm gir.ll");
-#endif
+    compileAndRun("glue_program", true);
 }
 
 void CodeGenerator::expect(std::string msg) {
