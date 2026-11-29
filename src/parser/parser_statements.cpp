@@ -28,7 +28,14 @@ void Parser::parseReturnStatement(ASTNode* parentBlock, const Token& token) {
     auto retNode = std::make_unique<ASTNode>(NodeType::RETURN_STATEMENT, "", false, false, false, retLine, retCol);
 
     if (currentToken().type != TokenType::SEMICOLON) {
-        retNode->children.push_back(parseExpression());
+        parsingReturnExpression = true;
+        try {
+            retNode->children.push_back(parseExpression());
+        } catch (...) {
+            parsingReturnExpression = false;
+            throw;
+        }
+        parsingReturnExpression = false;
     }
 
     consume(TokenType::SEMICOLON, "expected ';' after return statement");

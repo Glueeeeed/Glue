@@ -250,3 +250,39 @@ int result = a sino b sino c sino 0;  // Result: 100 (first non-nulo value)
 ::: tip Design Philosophy
 The Nulo system ensures that null-related errors are caught at **compile time**, not runtime. By making nullability explicit in the type system and narrowing types through flow analysis, Glue eliminates an entire class of bugs without requiring manual null checks throughout the codebase.
 ::::
+
+## Nullable values in C `externo` functions
+
+Nullable values passed across the C boundary use a pointer to a C-compatible structure rather than passing a structure by value. This avoids relying on platform-specific structure argument and return conventions.
+
+For `int?`, define the matching structure in C and declare the Glue external function with a nullable parameter:
+
+```c
+#include <stdint.h>
+
+typedef struct {
+    uint8_t has_value;
+    int32_t value;
+    const char *reason;
+} GlueNullableInt;
+
+void inspect_number(const GlueNullableInt *number);
+```
+
+```c
+externo func void inspect_number(int? number);
+```
+
+Glue passes a pointer to this structure. `has_value` is `0` for `nulo` and `1` when `value` is present; `reason` is a NUL-terminated string, with `""` representing no reason. The fields must use the C types corresponding to the Glue base type (`int32_t` for `int`, `int16_t` for `small`, `int8_t` for `byte`, `int64_t` for `long`, `float`, `double`, `uint8_t` for `bool`, and `const char *` for `string`).
+
+A nullable return uses a hidden output parameter at the start of the C function's parameter list. For example:
+
+```c
+void find_number(GlueNullableInt *result, int32_t key);
+```
+
+```glue
+externo func int? find_number(int key);
+```
+
+The C function writes `has_value`, `value`, and `reason` into `result`. Glue initializes the output to the empty nullable state before calling C; if C leaves `reason` as `NULL`, Glue treats it as an empty string. Any returned string pointer must remain valid while Glue may use it; the memory is borrowed and must not be freed by Glue. As with other `externo` functions, this requires native compilation; the JIT does not support external declarations.

@@ -18,6 +18,7 @@ class Parser {
     std::vector<Token> tokens;
         std::vector<std::string> types = {"int", "string", "float", "double", "bool", "small", "byte", "long"};
         int tokenPos = 0;
+        bool parsingReturnExpression = false;
         AST ast;
         SemanticAnalyzer semantic;
         CodeGenerator codegen;

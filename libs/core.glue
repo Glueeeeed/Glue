@@ -22,11 +22,13 @@ externo func double glue_int_to_double(int value);
 externo func float glue_string_to_float(string value);
 externo func float glue_int_to_float(int value);
 externo func int random_int(int min, int max);
-
-
-
-
-
+externo func glue_get_reason_int(int? value);
+externo func glue_get_reason_long(long? value);
+externo func glue_get_reason_small(small? value);
+externo func glue_get_reason_byte(byte? value);
+externo func glue_get_reason_double(double? value);
+externo func glue_get_reason_float(float? value);
+externo func glue_get_reason_string(string? value);
 
 
 /*g
@@ -97,5 +99,39 @@ func float toFloat(int value) {
 func int random(int min, int max) {
     return random_int(min,max);
 }
+
+// Retrieves an error message from the nulo structure
+
+
+func getReason(long? value) {
+    glue_get_reason_long(value);
+}
+
+func getReason(int? value) {
+    glue_get_reason_int(value);
+}
+
+func getReason(small? value) {
+    glue_get_reason_small(value);
+}
+
+func getReason(byte? value) {
+    glue_get_reason_byte(value);
+}
+
+func getReason(double? value) {
+    glue_get_reason_double(value);
+}
+
+func getReason(float? value) {
+    glue_get_reason_float(value);
+}
+
+func getReason(string? value) {
+    glue_get_reason_string(value);
+}
+
+
+
 
 

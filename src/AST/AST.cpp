@@ -88,6 +88,11 @@ std::unique_ptr<ASTNode> AST::makeParameter(const std::string& name, const std::
     return pDecl;
 }
 
+std::unique_ptr<ASTNode> AST::makeNuloWithReason( const std::string& reason, int line, int column) {
+    return std::make_unique<ASTNode>(NodeType::NULO_WITH_REASON, reason, false, false, false,  true,line, column);
+
+}
+
 
 void AST::addChild(std::unique_ptr<ASTNode> child) {
     root->children.push_back(std::move(child));
@@ -184,6 +189,7 @@ void AST::printAST(const ASTNode* node, int indent) const {
         case NodeType::CONTINUE_STATEMENT: std::cout << "CONTINUE_STATEMENT"; break;
         case NodeType::IMPORT_STATEMENT: std::cout << "IMPORT_STATEMENT"; break;
         case NodeType::NULO: std::cout << "NULO"; break;
+        case NodeType::NULO_WITH_REASON: std::cout << "NULO_WITH_REASON"; break;
     }
 
     if (!node->value.empty())

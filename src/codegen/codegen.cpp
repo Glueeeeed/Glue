@@ -67,6 +67,7 @@ void CodeGenerator::generateCode(const std::vector<const ASTNode*>& roots) {
 
     namedValuesStack.clear();
     loopStack.clear();
+    externalFunctionABIs.clear();
     hasExternalDeclarations = false;
     for (const ASTNode* root : roots) {
         if (root) {
@@ -87,7 +88,8 @@ void CodeGenerator::generateCode(const std::vector<const ASTNode*>& roots) {
 
 llvm::FunctionType *CodeGenerator::buildLLVMFunctionType(const ASTNode *node, std::string &outFuncName) {
     const std::string sourceName = (node->value == "Main") ? "main" : node->value;
-    if (node->type == NodeType::EXTERNAL_FUNCTION_DECLARATION) {
+    const bool isExternal = node->type == NodeType::EXTERNAL_FUNCTION_DECLARATION;
+    if (isExternal) {
         outFuncName = sourceName;
     } else {
         std::vector<std::string> parameterTypeNames;
@@ -110,10 +112,37 @@ llvm::FunctionType *CodeGenerator::buildLLVMFunctionType(const ASTNode *node, st
         returnTypeName.pop_back();
     }
 
-    llvm::Type *retType = getLLVMType(returnTypeName, returnIsNullable);
-
     std::vector<llvm::Type *> paramTypes;
     const ASTNode *paramsNode = (node->children.size() > 1) ? node->children[1].get() : nullptr;
+
+    if (isExternal) {
+        ExternalFunctionABI abi;
+        abi.returnType = returnTypeName;
+        abi.nullableReturn = returnIsNullable;
+        if (returnIsNullable) {
+            paramTypes.push_back(builder.getPtrTy());
+        }
+
+        if (paramsNode) {
+            for (const auto &param : paramsNode->children) {
+                std::string paramType = param->children[1]->value;
+                bool paramNullable = false;
+                if (!paramType.empty() && paramType.back() == '?') {
+                    paramNullable = true;
+                    paramType.pop_back();
+                }
+                abi.parameterTypes.push_back(paramType);
+                abi.nullableParameters.push_back(paramNullable);
+                paramTypes.push_back(paramNullable ? builder.getPtrTy() : getLLVMType(paramType));
+            }
+        }
+
+        externalFunctionABIs[outFuncName] = std::move(abi);
+        llvm::Type *externalReturnType = returnIsNullable ? builder.getVoidTy() : getLLVMType(returnTypeName);
+        return llvm::FunctionType::get(externalReturnType, paramTypes, false);
+    }
+
+    llvm::Type *retType = getLLVMType(returnTypeName, returnIsNullable);
     if (paramsNode) {
         for (const auto &param : paramsNode->children) {
             std::string pType = param->children[1]->value;
@@ -294,6 +323,8 @@ void CodeGenerator::generate(const ASTNode *node) {
                 if (!builder.GetInsertBlock()->getTerminator()) {
                     if (currentFunction->getReturnType()->isVoidTy()) {
                         builder.CreateRetVoid();
+                    } else if (currentFunction->getReturnType()->isStructTy()) {
+                        builder.CreateRet(makeNullableValue(currentFunction->getReturnType(), false, nullptr));
                     } else if (currentFunction->getReturnType()->isIntegerTy(1)) {
                         builder.CreateRet(builder.getInt1(false));
                     } else if (currentFunction->getReturnType()->isPointerTy()) {
@@ -332,25 +363,35 @@ void CodeGenerator::generate(const ASTNode *node) {
                 const ASTNode *retExpr = node->children[0].get();
                 llvm::Type *expectedRetTy = currentFunction->getReturnType();
 
-                if (retExpr->type == NodeType::NULO) {
-                    builder.CreateRet(llvm::Constant::getNullValue(expectedRetTy));
+                if (retExpr->type == NodeType::NULO || retExpr->type == NodeType::NULO_WITH_REASON) {
+                    if (expectedRetTy->isStructTy()) {
+                        const std::string reason = retExpr->type == NodeType::NULO_WITH_REASON ? retExpr->value : "";
+                        builder.CreateRet(makeNullableValue(expectedRetTy, false, nullptr, reason));
+                    } else {
+                        builder.CreateRet(llvm::Constant::getNullValue(expectedRetTy));
+                    }
                 } else {
                     llvm::Value *retVal = visitExpression(retExpr);
+                    llvm::Type *expectedValueTy = expectedRetTy->isStructTy()
+                                                      ? llvm::cast<llvm::StructType>(expectedRetTy)->getElementType(1)
+                                                      : expectedRetTy;
 
-                    if (expectedRetTy->isIntegerTy() && retVal->getType()->isIntegerTy()) {
-                        if (expectedRetTy->getIntegerBitWidth() != retVal->getType()->getIntegerBitWidth()) {
-                            if (expectedRetTy->getIntegerBitWidth() > retVal->getType()->getIntegerBitWidth()) {
-                                retVal = builder.CreateSExt(retVal, expectedRetTy, "ret_cast");
-                            } else {
-                                retVal = builder.CreateTrunc(retVal, expectedRetTy, "ret_cast");
-                            }
-                        }
+                    if (expectedValueTy->isIntegerTy() && retVal->getType()->isIntegerTy()) {
+                        retVal = builder.CreateIntCast(retVal, expectedValueTy, true, "ret_cast");
+                    } else if (expectedValueTy->isIntegerTy() && retVal->getType()->isFloatingPointTy()) {
+                        retVal = builder.CreateFPToSI(retVal, expectedValueTy, "ret_cast");
+                    } else if (expectedValueTy->isFloatingPointTy() && retVal->getType()->isIntegerTy()) {
+                        retVal = builder.CreateSIToFP(retVal, expectedValueTy, "ret_cast");
+                    } else if (expectedValueTy->isFloatingPointTy() && retVal->getType()->isFloatingPointTy() &&
+                               expectedValueTy != retVal->getType()) {
+                        retVal = expectedValueTy->getPrimitiveSizeInBits() > retVal->getType()->getPrimitiveSizeInBits()
+                                     ? builder.CreateFPExt(retVal, expectedValueTy, "ret_cast")
+                                     : builder.CreateFPTrunc(retVal, expectedValueTy, "ret_cast");
                     }
 
+
                     if (expectedRetTy->isStructTy() && !retVal->getType()->isStructTy()) {
-                        llvm::Value *structVal = llvm::UndefValue::get(expectedRetTy);
-                        structVal = builder.CreateInsertValue(structVal, builder.getInt1(true), 0);
-                        structVal = builder.CreateInsertValue(structVal, retVal, 1);
+                        llvm::Value *structVal = makeNullableValue(expectedRetTy, true, retVal);
                         builder.CreateRet(structVal);
                     } else if (!expectedRetTy->isStructTy() && retVal->getType()->isStructTy()) {
                         llvm::Value *unboxed = builder.CreateExtractValue(retVal, 1, "unboxed_ret");
@@ -541,10 +582,9 @@ void CodeGenerator::visitDeclaration(const ASTNode *node) {
     llvm::Type *varType = getLLVMType(typeName, isNullable);
     auto *allocaInst = createEntryAlloca(currentFunction, builder, varType, varName);
 
-    if (valNode->type == NodeType::NULO) {
-        llvm::Value *nullVal = llvm::Constant::getNullValue(varType);
-        builder.CreateStore(nullVal, allocaInst);
-    } else if (isNullable && typeName != "string") {
+    if (valNode->type == NodeType::NULO && isNullable) {
+        builder.CreateStore(makeNullableValue(varType, false, nullptr), allocaInst);
+    } else if (isNullable) {
         llvm::Value *rawVal = visitExpression(valNode);
         visitDeclarationNuloVariables(rawVal, typeName, allocaInst, varType);
     } else {
@@ -598,7 +638,7 @@ void CodeGenerator::visitAssignment(const ASTNode *node) {
         return;
     }
 
-    if (var->isNullable && var->nodeType != NodeType::STRING) {
+    if (var->isNullable) {
         visitAssigmentNuloVariables(var, valNode);
         return;
     }
@@ -739,6 +779,58 @@ llvm::Value *CodeGenerator::visitFunction(const ASTNode *node) {
         return value;
     };
 
+    auto externalABI = externalFunctionABIs.find(functionName);
+    if (externalABI != externalFunctionABIs.end()) {
+        const ExternalFunctionABI& abi = externalABI->second;
+        llvm::AllocaInst* externalReturnStorage = nullptr;
+        if (abi.nullableReturn) {
+            llvm::StructType* externalReturnType = getExternalNullableLLVMType(abi.returnType);
+            externalReturnStorage = builder.CreateAlloca(externalReturnType, nullptr, "external_return");
+            llvm::Value* emptyNullable = makeNullableValue(getLLVMType(abi.returnType, true), false, nullptr);
+            builder.CreateStore(marshalExternalNullable(abi.returnType, emptyNullable), externalReturnStorage);
+            args.push_back(externalReturnStorage);
+        }
+
+        for (size_t i = 0; i < node->children.size(); ++i) {
+            const ASTNode* argNode = node->children[i].get();
+            if (!argNode) continue;
+
+            const bool isNullable = i < abi.nullableParameters.size() && abi.nullableParameters[i];
+            llvm::Type* expectedParamType = calleeType->getParamType(args.size());
+            llvm::Value* argVal = visitExpression(argNode);
+
+            if (isNullable) {
+                if (argNode->type == NodeType::NULO) {
+                    argVal = makeNullableValue(getLLVMType(abi.parameterTypes[i], true), false, nullptr);
+                } else if (argVal && !argVal->getType()->isStructTy()) {
+                    llvm::Type* innerType = getLLVMType(abi.parameterTypes[i]);
+                    argVal = castIntegerArgument(argVal, innerType);
+                    argVal = makeNullableValue(getLLVMType(abi.parameterTypes[i], true), true, argVal);
+                }
+
+                llvm::StructType* externalType = getExternalNullableLLVMType(abi.parameterTypes[i]);
+                llvm::AllocaInst* externalStorage = builder.CreateAlloca(externalType, nullptr, "external_argument");
+                builder.CreateStore(marshalExternalNullable(abi.parameterTypes[i], argVal), externalStorage);
+                args.push_back(externalStorage);
+                continue;
+            }
+
+            if (argVal && argVal->getType()->isStructTy()) {
+                argVal = builder.CreateExtractValue(argVal, 1, "unboxed_arg");
+            }
+            argVal = castIntegerArgument(argVal, expectedParamType);
+            args.push_back(argVal);
+        }
+
+        llvm::CallInst* call = builder.CreateCall(callee, args);
+        if (abi.nullableReturn) {
+            llvm::Value* externalResult = builder.CreateLoad(
+                getExternalNullableLLVMType(abi.returnType), externalReturnStorage, "external_result");
+            return unmarshalExternalNullable(abi.returnType, externalResult);
+        }
+        return call;
+    }
+
     for (size_t i = 0; i < node->children.size(); ++i) {
         const ASTNode *argNode = node->children[i].get();
         if (!argNode) continue;
@@ -751,16 +843,13 @@ llvm::Value *CodeGenerator::visitFunction(const ASTNode *node) {
 
         if (expectedParamType && expectedParamType->isStructTy()) {
             if (argNode->type == NodeType::NULO) {
-                argVal = llvm::Constant::getNullValue(expectedParamType);
+                argVal = makeNullableValue(expectedParamType, false, nullptr);
             } else {
                 argVal = visitExpression(argNode);
                 if (argVal && !argVal->getType()->isStructTy()) {
                     auto *nullableType = llvm::cast<llvm::StructType>(expectedParamType);
                     argVal = castIntegerArgument(argVal, nullableType->getElementType(1));
-                    llvm::Value *structVal = llvm::UndefValue::get(expectedParamType);
-                    structVal = builder.CreateInsertValue(structVal, builder.getInt1(true), 0);
-                    structVal = builder.CreateInsertValue(structVal, argVal, 1);
-                    argVal = structVal;
+                    argVal = makeNullableValue(expectedParamType, true, argVal);
                 }
             }
         } else {

@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <math.h>
 #include <time.h>
+#include <stdint.h>
 
 /** 
 
@@ -15,6 +16,55 @@
     Created By Glueeed 
 
 */
+
+
+typedef struct {
+    uint8_t has_value;
+    int64_t value;
+    const char *reason;
+} GlueNullableLong;
+
+
+typedef struct {
+    uint8_t has_value;
+    int32_t value;
+    const char *reason;
+} GlueNullableInt;
+
+
+typedef struct {
+    uint8_t has_value;
+    int16_t value;
+    const char *reason;
+} GlueNullableSmall;
+
+typedef struct {
+    uint8_t has_value;
+    int8_t value;
+    const char *reason;
+} GlueNullableByte;
+
+
+typedef struct {
+    uint8_t has_value;
+    double value;
+    const char *reason;
+} GlueNullableDouble;
+
+
+typedef struct {
+    uint8_t has_value;
+    float value;
+    const char *reason;
+} GlueNullableFloat;
+
+typedef struct {
+    uint8_t has_value;
+    const char *value;
+    const char *reason;
+} GlueNullableString;
+
+
 
 
 static void init_random(void) {
@@ -90,6 +140,98 @@ int random_int(int min, int max) {
     return min + rand() % (max - min + 1);
 }
 
+
+void glue_get_reason_int(const GlueNullableInt *number) {
+    if (number == NULL) {
+        printf("nulo\n");
+        return;
+    }
+
+    if (number->reason != NULL) {
+        printf("%s\n", number->reason);
+    } else {
+        printf("nulo\n");
+    }
+}
+
+
+void glue_get_reason_long(const GlueNullableLong *number) {
+    if (number == NULL) {
+        printf("nulo\n");
+        return;
+    }
+
+    if (number->reason != NULL) {
+        printf("%s\n", number->reason);
+    } else {
+        printf("nulo\n");
+    }
+}
+
+
+void glue_get_reason_small(const GlueNullableSmall *number) {
+    if (number == NULL) {
+        printf("nulo\n");
+        return;
+    }
+
+    if (number->reason != NULL) {
+        printf("%s\n", number->reason);
+    } else {
+        printf("nulo\n");
+    }
+}
+
+void glue_get_reason_byte(const GlueNullableByte *number) {
+    if (number == NULL) {
+        printf("nulo\n");
+        return;
+    }
+
+    if (number->reason != NULL) {
+        printf("%s\n", number->reason);
+    } else {
+        printf("nulo\n");
+    }
+}
+
+
+void glue_get_reason_double(const GlueNullableDouble *number) {
+    if (number == NULL) {
+        printf("nulo\n");
+        return;
+    }
+
+    if (number->reason != NULL) {
+        printf("%s\n", number->reason);
+    } else {
+        printf("nulo\n");
+    }
+}
+void glue_get_reason_float(const GlueNullableFloat *number) {
+    if (number == NULL) {
+        printf("nulo\n");
+        return;
+    }
+
+    if (number->reason != NULL) {
+        printf("%s\n", number->reason);
+    } else {
+        printf("nulo\n");
+    }
+}
+void glue_get_reason_string(const GlueNullableString *value) {
+    if (value == NULL) {
+        printf("nulo\n");
+        return;
+    }
+
+    if (value->reason != NULL) {
+        printf("%s\n", value->reason);
+    } else {
+        printf("nulo\n");
+    }
+}
 
 
 

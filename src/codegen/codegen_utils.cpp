@@ -14,13 +14,77 @@ llvm::Type *CodeGenerator::getLLVMType(const std::string &typeName, bool isNulla
     } else if (typeName == "double") baseType = builder.getDoubleTy();
     else if (typeName == "float") baseType = builder.getFloatTy();
     else if (typeName == "bool" || typeName == "boolean") baseType = builder.getInt1Ty();
-    else if (typeName == "string") return builder.getPtrTy();
+    else if (typeName == "string") baseType = builder.getPtrTy();
     else baseType = builder.getVoidTy();
 
     if (isNullable) {
-        return llvm::StructType::get(context, {builder.getInt1Ty(), baseType});
+        return llvm::StructType::get(context, {builder.getInt1Ty(), baseType, builder.getPtrTy()});
     }
     return baseType;
+}
+
+llvm::Value* CodeGenerator::makeNullableValue(llvm::Type* nullableType, bool hasValue, llvm::Value* innerValue,
+                                               const std::string& reason) {
+    auto* structType = llvm::cast<llvm::StructType>(nullableType);
+    if (!innerValue) {
+        innerValue = llvm::Constant::getNullValue(structType->getElementType(1));
+    }
+
+    llvm::Value* value = llvm::UndefValue::get(nullableType);
+    value = builder.CreateInsertValue(value, builder.getInt1(hasValue), 0);
+    value = builder.CreateInsertValue(value, innerValue, 1);
+    value = builder.CreateInsertValue(value, builder.CreateGlobalString(reason), 2);
+    return value;
+}
+
+llvm::StructType* CodeGenerator::getExternalNullableLLVMType(const std::string& typeName) {
+    llvm::Type* valueType = (typeName == "bool" || typeName == "boolean")
+                                ? builder.getInt8Ty()
+                                : getLLVMType(typeName);
+    return llvm::StructType::get(context, {builder.getInt8Ty(), valueType, builder.getPtrTy()});
+}
+
+llvm::Value* CodeGenerator::marshalExternalNullable(const std::string& typeName, llvm::Value* nullableValue) {
+    llvm::StructType* externalType = getExternalNullableLLVMType(typeName);
+    llvm::Value* hasValue = builder.CreateExtractValue(nullableValue, 0, "external_has_value");
+    llvm::Value* innerValue = builder.CreateExtractValue(nullableValue, 1, "external_value");
+    llvm::Value* reason = builder.CreateExtractValue(nullableValue, 2, "external_reason");
+
+    hasValue = builder.CreateZExt(hasValue, builder.getInt8Ty(), "external_has_value_byte");
+    llvm::Type* externalValueType = externalType->getElementType(1);
+    if (innerValue->getType() != externalValueType) {
+        if (innerValue->getType()->isIntegerTy() && externalValueType->isIntegerTy()) {
+            innerValue = builder.CreateIntCast(innerValue, externalValueType, true, "external_value_cast");
+        }
+    }
+
+    llvm::Value* externalValue = llvm::UndefValue::get(externalType);
+    externalValue = builder.CreateInsertValue(externalValue, hasValue, 0);
+    externalValue = builder.CreateInsertValue(externalValue, innerValue, 1);
+    externalValue = builder.CreateInsertValue(externalValue, reason, 2);
+    return externalValue;
+}
+
+llvm::Value* CodeGenerator::unmarshalExternalNullable(const std::string& typeName, llvm::Value* externalValue) {
+    llvm::Value* hasValueByte = builder.CreateExtractValue(externalValue, 0, "external_has_value");
+    llvm::Value* hasValue = builder.CreateICmpNE(hasValueByte, builder.getInt8(0), "external_has_value_bool");
+    llvm::Value* innerValue = builder.CreateExtractValue(externalValue, 1, "external_value");
+    llvm::Value* reason = builder.CreateExtractValue(externalValue, 2, "external_reason");
+
+    if (typeName == "bool" || typeName == "boolean") {
+        innerValue = builder.CreateICmpNE(innerValue, builder.getInt8(0), "external_bool_value");
+    }
+
+    llvm::Value* nullReason = llvm::ConstantPointerNull::get(builder.getPtrTy());
+    llvm::Value* reasonIsNull = builder.CreateICmpEQ(reason, nullReason, "external_reason_is_null");
+    reason = builder.CreateSelect(reasonIsNull, builder.CreateGlobalString(""), reason, "external_reason_default");
+
+    llvm::Type* nullableType = getLLVMType(typeName, true);
+    llvm::Value* nullable = llvm::UndefValue::get(nullableType);
+    nullable = builder.CreateInsertValue(nullable, hasValue, 0);
+    nullable = builder.CreateInsertValue(nullable, innerValue, 1);
+    nullable = builder.CreateInsertValue(nullable, reason, 2);
+    return nullable;
 }
 
 void CodeGenerator::emitBoundsCheck(llvm::Value *indexVal, llvm::Type *allocType) {
@@ -150,7 +214,7 @@ void CodeGenerator::visitAssigmentNuloVariables(namedValuesStruct *var, const AS
     llvm::Type *varType = var->pointer->getAllocatedType();
 
     if (value->type == NodeType::NULO) {
-        llvm::Value *nullVal = llvm::Constant::getNullValue(varType);
+        llvm::Value *nullVal = makeNullableValue(varType, false, nullptr);
         builder.CreateStore(nullVal, var->pointer);
         return;
     }
@@ -221,9 +285,7 @@ void CodeGenerator::visitAssigmentNuloVariables(namedValuesStruct *var, const AS
         }
     }
 
-    llvm::Value *structVal = llvm::UndefValue::get(varType);
-    structVal = builder.CreateInsertValue(structVal, builder.getInt1(true), 0);
-    structVal = builder.CreateInsertValue(structVal, val, 1);
+    llvm::Value *structVal = makeNullableValue(varType, true, val);
     builder.CreateStore(structVal, var->pointer);
 }
 
@@ -332,9 +394,7 @@ void CodeGenerator::visitDeclarationNuloVariables(llvm::Value *rawVal, std::stri
             rawVal = builder.CreateIsNotNull(rawVal, "boolcast");
         }
 
-        llvm::Value *structVal = llvm::UndefValue::get(varType);
-        structVal = builder.CreateInsertValue(structVal, builder.getInt1(true), 0);
-        structVal = builder.CreateInsertValue(structVal, rawVal, 1);
+        llvm::Value *structVal = makeNullableValue(varType, true, rawVal);
         builder.CreateStore(structVal, allocaInst);
     }
 }
@@ -486,9 +546,7 @@ llvm::Value *CodeGenerator::binaryExpressionSino(const ASTNode *node) {
             auto currentIP = builder.saveIP();
 
             builder.SetInsertPoint(thenBB->getTerminator());
-            llvm::Value *boxed = llvm::UndefValue::get(rightVal->getType());
-            boxed = builder.CreateInsertValue(boxed, builder.getInt1(true), 0);
-            boxed = builder.CreateInsertValue(boxed, thenVal, 1);
+            llvm::Value *boxed = makeNullableValue(rightVal->getType(), true, thenVal);
             thenVal = boxed;
             builder.restoreIP(currentIP);
         }
@@ -519,17 +577,9 @@ llvm::Value *CodeGenerator::binaryExpressionComparison(const ASTNode *node) {
             namedValuesStruct *var = lookupNamedValue(targetNode->value);
 
             if (var && var->isNullable) {
-                if (var->nodeType != NodeType::STRING) {
-                    llvm::Value *structVal = builder.CreateLoad(var->pointer->getAllocatedType(), var->pointer);
-                    llvm::Value *hasVal = builder.CreateExtractValue(structVal, 0, "has_val");
-                    return (node->value == "!=") ? hasVal : builder.CreateNot(hasVal, "is_nulo");
-                }
-
-                llvm::Value *ptrVal = builder.CreateLoad(builder.getPtrTy(), var->pointer);
-                llvm::Value *nullPtr = llvm::ConstantPointerNull::get(builder.getPtrTy());
-                return (node->value == "!=")
-                           ? builder.CreateICmpNE(ptrVal, nullPtr)
-                           : builder.CreateICmpEQ(ptrVal, nullPtr);
+                llvm::Value *structVal = builder.CreateLoad(var->pointer->getAllocatedType(), var->pointer);
+                llvm::Value *hasVal = builder.CreateExtractValue(structVal, 0, "has_val");
+                return (node->value == "!=") ? hasVal : builder.CreateNot(hasVal, "is_nulo");
             }
         }
     }

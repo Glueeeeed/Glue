@@ -2,6 +2,15 @@
 
 #include <algorithm>
 
+static bool containsNuloWithReason(const ASTNode* node) {
+    if (!node) return false;
+    if (node->type == NodeType::NULO_WITH_REASON) return true;
+    for (const auto& child : node->children) {
+        if (containsNuloWithReason(child.get())) return true;
+    }
+    return false;
+}
+
 
 NodeType SemanticAnalyzer::mapStringToNodeType(std::string_view typeStr) const {
     static const std::unordered_map<std::string_view, NodeType> typeMap = {
@@ -66,27 +75,9 @@ void SemanticAnalyzer::registerFunctionSignatures(const ASTNode* programNode) {
                        child->type != NodeType::EXTERNAL_FUNCTION_DECLARATION)) continue;
 
         if (child->type == NodeType::EXTERNAL_FUNCTION_DECLARATION) {
-            const ASTNode* returnTypeNode = child->children[0].get();
-            const bool isNullable = returnTypeNode->isNullable ||
-                                    (!returnTypeNode->value.empty() && returnTypeNode->value.back() == '?');
-            if (isNullable) {
-                expect("Compile Error: externo function '" + child->value +
-                       "' must return non-nullable type", child->line, child->column);
-            }
             if (child->value == "main" || child->value == "Main") {
                 expect("Compile Error: externo cannot declare the program entry function 'main'",
                        child->line, child->column);
-            }
-
-            const ASTNode* paramsNode = child->children[1].get();
-            for (const auto& param : paramsNode->children) {
-                const ASTNode* paramTypeNode = param->children[1].get();
-                const bool isNullable = paramTypeNode->isNullable ||
-                                        (!paramTypeNode->value.empty() && paramTypeNode->value.back() == '?');
-                if (isNullable) {
-                    expect("Compile Error: externo function '" + child->value +
-                           "' parameters cannot be nullable", child->line, child->column);
-                }
             }
         }
 
@@ -176,6 +167,7 @@ bool SemanticAnalyzer::isExprNullable(const ASTNode* node) {
 
     switch (node->type) {
         case NodeType::NULO:
+        case NodeType::NULO_WITH_REASON:
             return true;
 
         case NodeType::IDENTIFIER: {
@@ -242,6 +234,10 @@ void SemanticAnalyzer::visitReturn(const ASTNode* node) {
             expect("Compile Error: Function '" + currentFunctionName + "' with return type '" + currentFunctionReturnType + "' must return a value", node->line, node->column);
         } else {
             const ASTNode* exprNode = node->children[0].get();
+            if (containsNuloWithReason(exprNode) && exprNode->type != NodeType::NULO_WITH_REASON) {
+                expect("Compile Error: 'nulo()' can only be used directly as a return value", exprNode->line,
+                       exprNode->column);
+            }
             NodeType retType = inferType(exprNode);
             bool retIsNullable = isExprNullable(exprNode);
 
@@ -426,7 +422,14 @@ std::vector<ViableOverload> SemanticAnalyzer::findViableOverloads(const ASTNode*
             const bool expectedNullable = i < overload.argsNullable.size() && overload.argsNullable[i];
 
             if (overload.isExternalFunction) {
-                if (expectedNodeType != inferredType || argIsNullable ||
+                if (argNode->type == NodeType::NULO) {
+                    if (expectedNullable) {
+                        continue;
+                    }
+                    matches = false;
+                    break;
+                }
+                if (expectedNodeType != inferredType || (!expectedNullable && argIsNullable) ||
                     (expectedType == "int" && argNode->type == NodeType::NUMBER &&
                      !literalFitsInType(argNode->value, "int"))) {
                     matches = false;
@@ -533,8 +536,8 @@ void SemanticAnalyzer::visitArrayElementAssignment(const ASTNode* target, const 
 
 void SemanticAnalyzer::visitVariableAssignment(const ASTNode *target, const ASTNode *value) {
      std::string varName = target->value;
-    NodeType valueType = inferType(target);
-    bool valueIsNullable = isExprNullable(target);
+    NodeType valueType = inferType(value);
+    bool valueIsNullable = isExprNullable(value);
 
 
     SymbolInfo* info = symbolTable.lookup(varName);

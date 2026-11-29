@@ -7,9 +7,8 @@
 #include "llvm/ExecutionEngine/Orc/LLJIT.h"
 #include "../AST/ast.h"
 #include <iostream>
-#include <map>
-#include <sstream>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 struct namedValuesStruct {
@@ -25,6 +24,13 @@ struct LoopContext {
     llvm::BasicBlock* breakTarget;
 };
 
+struct ExternalFunctionABI {
+    std::string returnType;
+    bool nullableReturn = false;
+    std::vector<std::string> parameterTypes;
+    std::vector<bool> nullableParameters;
+};
+
 class CodeGenerator {
 
     std::vector<std::unordered_map<std::string, namedValuesStruct>> namedValuesStack;
@@ -38,6 +44,7 @@ class CodeGenerator {
     llvm::Function* printf = nullptr;
     llvm::Function* currentFunction = nullptr;
     bool hasExternalDeclarations = false;
+    std::unordered_map<std::string, ExternalFunctionABI> externalFunctionABIs;
     void enterScope();
     void exitScope();
     namedValuesStruct* lookupNamedValue(const std::string& name);
@@ -67,6 +74,11 @@ class CodeGenerator {
     // utils  
     llvm::Value* toBool(llvm::Value* val);
     llvm::Type* getLLVMType(const std::string& typeName, bool isNullable = false);
+    llvm::Value* makeNullableValue(llvm::Type* nullableType, bool hasValue, llvm::Value* innerValue,
+                                   const std::string& reason = "");
+    llvm::StructType* getExternalNullableLLVMType(const std::string& typeName);
+    llvm::Value* marshalExternalNullable(const std::string& typeName, llvm::Value* nullableValue);
+    llvm::Value* unmarshalExternalNullable(const std::string& typeName, llvm::Value* externalValue);
     NodeType getNodeType(const std::string& typeName);
     void visitParameters(const ASTNode* paramsNode, llvm::Function *func);
     void generateSrandSeed();

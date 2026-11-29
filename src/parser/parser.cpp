@@ -160,6 +160,26 @@ void Parser::parseStatement(ASTNode* parentBlock) {
 std::unique_ptr<ASTNode> Parser::parseLiteral() {
     Token token = currentToken();
 
+    if (token.type == TokenType::NULO && peekToken().type == TokenType::LPAREN) {
+        if (!parsingReturnExpression) {
+            expect("Syntax Error: 'nulo()' can only be used as a return value", token.filePath, token.line,
+                   token.column);
+        }
+        nextToken();
+        consume(TokenType::LPAREN, "Syntax Error: expected '(' after 'nulo'");
+        std::string reason;
+        if (currentToken().type != TokenType::RPAREN) {
+            if (currentToken().type != TokenType::STRING) {
+                expect("Syntax Error: expected a string message or ')' after 'nulo('", currentToken().filePath,
+                       currentToken().line, currentToken().column);
+            }
+            reason = currentToken().value;
+            nextToken();
+        }
+        consume(TokenType::RPAREN, "Syntax Error: expected ')' after nulo message");
+        return ast.makeNuloWithReason(reason, token.line, token.column);
+    }
+
     if (token.type == TokenType::IDENTIFIER || token.type == TokenType::KEYWORD) {
         if (peekToken().type == TokenType::LPAREN) return parseFunctionCall();
         if (token.type == TokenType::KEYWORD) goto error;
@@ -173,6 +193,7 @@ std::unique_ptr<ASTNode> Parser::parseLiteral() {
         }
         return node;
     }
+
 
     if (token.type == TokenType::MINUS || token.type == TokenType::NOT || token.type == TokenType::PLUS) {
         nextToken();

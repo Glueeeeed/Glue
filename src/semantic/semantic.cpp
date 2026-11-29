@@ -249,6 +249,9 @@ NodeType SemanticAnalyzer::inferType(const ASTNode* node) {
             return NodeType::BOND;
         }
 
+        case NodeType::NULO_WITH_REASON:
+            return NodeType::NULO;
+
         case NodeType::ARRAY_ACCESS: {
             const ASTNode* arrayExpr = node->children[0].get();
             if (arrayExpr->type == NodeType::IDENTIFIER) {
