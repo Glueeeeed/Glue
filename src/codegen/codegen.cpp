@@ -546,54 +546,7 @@ void CodeGenerator::visitDeclaration(const ASTNode *node) {
         builder.CreateStore(nullVal, allocaInst);
     } else if (isNullable && typeName != "string") {
         llvm::Value *rawVal = visitExpression(valNode);
-
-        if (rawVal->getType()->isStructTy()) {
-            builder.CreateStore(rawVal, allocaInst);
-        } else {
-            if (typeName == "int" && rawVal->getType()->isFloatingPointTy()) {
-                rawVal = builder.CreateFPToSI(rawVal, builder.getInt32Ty(), "castit");
-            } else if (typeName == "small") {
-                llvm::Type* smallTy = builder.getInt16Ty();
-                if (rawVal->getType()->isFloatingPointTy()) {
-                    rawVal = builder.CreateFPToSI(rawVal, smallTy, "castsmall");
-                } else if (rawVal->getType()->isIntegerTy(32)) {
-                    rawVal = builder.CreateTrunc(rawVal, smallTy, "castsmall");
-                }
-            } else if (typeName == "byte") {
-                llvm::Type* tinyTy = builder.getInt8Ty();
-                if (rawVal->getType()->isFloatingPointTy()) {
-                    rawVal = builder.CreateFPToSI(rawVal, tinyTy, "casttiny");
-                } else if (rawVal->getType()->isIntegerTy(32)) {
-                    rawVal = builder.CreateTrunc(rawVal, tinyTy, "casttiny");
-                }
-            } else if (typeName == "long") {
-                llvm::Type* longTy = builder.getInt64Ty();
-                if (rawVal->getType()->isFloatingPointTy()) {
-                    rawVal = builder.CreateFPToSI(rawVal, longTy, "castlong");
-                } else if (rawVal->getType()->isIntegerTy(32)) {
-                    rawVal = builder.CreateSExt(rawVal, longTy, "castlong");
-                }
-            } else if (typeName == "double" && !rawVal->getType()->isDoubleTy()) {
-                if (rawVal->getType()->isFloatingPointTy()) {
-                    rawVal = builder.CreateFPExt(rawVal, builder.getDoubleTy(), "castd");
-                } else {
-                    rawVal = builder.CreateSIToFP(rawVal, builder.getDoubleTy(), "castd");
-                }
-            } else if (typeName == "float" && !rawVal->getType()->isFloatTy()) {
-                if (rawVal->getType()->isFloatingPointTy()) {
-                    rawVal = builder.CreateFPTrunc(rawVal, builder.getFloatTy(), "castf");
-                } else {
-                    rawVal = builder.CreateSIToFP(rawVal, builder.getFloatTy(), "castf");
-                }
-            } else if ((typeName == "bool" || typeName == "boolean") && !rawVal->getType()->isIntegerTy(1)) {
-                rawVal = builder.CreateIsNotNull(rawVal, "boolcast");
-            }
-
-            llvm::Value *structVal = llvm::UndefValue::get(varType);
-            structVal = builder.CreateInsertValue(structVal, builder.getInt1(true), 0);
-            structVal = builder.CreateInsertValue(structVal, rawVal, 1);
-            builder.CreateStore(structVal, allocaInst);
-        }
+        visitDeclarationNuloVariables(rawVal, typeName, allocaInst, varType);
     } else {
         llvm::Value *rawVal = visitExpression(valNode);
         if (rawVal->getType()->isStructTy()) {
@@ -634,41 +587,7 @@ void CodeGenerator::visitAssignment(const ASTNode *node) {
     const ASTNode *valNode = node->children[1].get();
 
     if (idNode->type == NodeType::ARRAY_ACCESS) {
-        const ASTNode *arrayNode = idNode->children[0].get();
-        const ASTNode *indexNode = idNode->children[1].get();
-
-        std::string arrayName = arrayNode->value;
-        namedValuesStruct *var = lookupNamedValue(arrayName);
-        if (!var) {
-            expect("Compile Error: array '" + arrayName + "' not found");
-            return;
-        }
-
-        llvm::Value *indexVal = visitExpression(indexNode);
-        if (!indexVal) return;
-
-        if (indexVal->getType()->isIntegerTy() && !indexVal->getType()->isIntegerTy(32)) {
-            if (indexVal->getType()->getIntegerBitWidth() < 32) {
-                indexVal = builder.CreateSExt(indexVal, builder.getInt32Ty(), "arr.idx.ext");
-            } else {
-                indexVal = builder.CreateTrunc(indexVal, builder.getInt32Ty(), "arr.idx.trunc");
-            }
-        }
-
-        llvm::Type *allocType = var->pointer->getAllocatedType();
-
-        emitBoundsCheck(indexVal, allocType);
-
-        llvm::Value *gepPtr = builder.CreateGEP(allocType, var->pointer, {builder.getInt32(0), indexVal}, "arr.gep");
-
-        llvm::Value *val = visitExpression(valNode);
-        if (!val) return;
-
-        if (val->getType()->isStructTy()) {
-            val = builder.CreateExtractValue(val, 1, "unboxed_val");
-        }
-
-        builder.CreateStore(val, gepPtr);
+        visitArrayElementAssignment(idNode, valNode);
         return;
     }
 
@@ -680,84 +599,7 @@ void CodeGenerator::visitAssignment(const ASTNode *node) {
     }
 
     if (var->isNullable && var->nodeType != NodeType::STRING) {
-        llvm::Type *varType = var->pointer->getAllocatedType();
-
-        if (valNode->type == NodeType::NULO) {
-            llvm::Value *nullVal = llvm::Constant::getNullValue(varType);
-            builder.CreateStore(nullVal, var->pointer);
-            return;
-        }
-
-        llvm::Value *val = visitExpression(valNode);
-
-        if (val->getType()->isStructTy()) {
-            builder.CreateStore(val, var->pointer);
-            return;
-        }
-
-        if (var->nodeType == NodeType::NUMBER_BYTE) {
-            llvm::Type* tinyTy = builder.getInt8Ty();
-            if (val->getType()->isFloatingPointTy()) {
-                val = builder.CreateFPToSI(val, tinyTy, "casttiny");
-            } else if (val->getType()->isIntegerTy() && !val->getType()->isIntegerTy(8)) {
-                val = builder.CreateTrunc(val, tinyTy, "casttiny");
-            }
-        } else if (var->nodeType == NodeType::NUMBER_SMALL) {
-            llvm::Type* smallTy = builder.getInt16Ty();
-            if (val->getType()->isFloatingPointTy()) {
-                val = builder.CreateFPToSI(val, smallTy, "castsmall");
-            } else if (val->getType()->isIntegerTy() && !val->getType()->isIntegerTy(16)) {
-                if (val->getType()->isIntegerTy(1)) {
-                    val = builder.CreateZExt(val, smallTy, "castsmall");
-                } else {
-                    val = builder.CreateTrunc(val, smallTy, "castsmall");
-                }
-            }
-        } else if (var->nodeType == NodeType::NUMBER) {
-            if (val->getType()->isFloatingPointTy()) {
-                val = builder.CreateFPToSI(val, builder.getInt32Ty(), "castit");
-            } else if (val->getType()->isIntegerTy() && !val->getType()->isIntegerTy(32)) {
-                if (val->getType()->isIntegerTy(1)) {
-                    val = builder.CreateZExt(val, builder.getInt32Ty(), "castit");
-                } else if (val->getType()->getIntegerBitWidth() < 32) {
-                    val = builder.CreateSExt(val, builder.getInt32Ty(), "castit");
-                } else {
-                    val = builder.CreateTrunc(val, builder.getInt32Ty(), "castit");
-                }
-            }
-        } else if (var->nodeType == NodeType::NUMBER_LONG) {
-            llvm::Type* longTy = builder.getInt64Ty();
-            if (val->getType()->isFloatingPointTy()) {
-                val = builder.CreateFPToSI(val, longTy, "castlong");
-            } else if (val->getType()->isIntegerTy() && !val->getType()->isIntegerTy(64)) {
-                val = builder.CreateSExt(val, longTy, "castlong");
-            }
-        } else if (var->nodeType == NodeType::NUMBER_DOUBLE) {
-            if (!val->getType()->isDoubleTy()) {
-                if (val->getType()->isFloatingPointTy()) {
-                    val = builder.CreateFPExt(val, builder.getDoubleTy(), "castd");
-                } else {
-                    val = builder.CreateSIToFP(val, builder.getDoubleTy(), "castd");
-                }
-            }
-        } else if (var->nodeType == NodeType::NUMBER_FLOAT) {
-            if (!val->getType()->isFloatTy()) {
-                if (val->getType()->isFloatingPointTy()) {
-                    val = builder.CreateFPTrunc(val, builder.getFloatTy(), "castf");
-                } else {
-                    val = builder.CreateSIToFP(val, builder.getFloatTy(), "castf");
-                }
-            }
-        } else if (var->nodeType == NodeType::BOOLEAN) {
-            if (!val->getType()->isIntegerTy(1)) {
-                val = builder.CreateIsNotNull(val, "boolcast");
-            }
-        }
-
-        llvm::Value *structVal = llvm::UndefValue::get(varType);
-        structVal = builder.CreateInsertValue(structVal, builder.getInt1(true), 0);
-        structVal = builder.CreateInsertValue(structVal, val, 1);
-        builder.CreateStore(structVal, var->pointer);
+        visitAssigmentNuloVariables(var, valNode);
         return;
     }
 
@@ -773,64 +615,7 @@ void CodeGenerator::visitAssignment(const ASTNode *node) {
         val = builder.CreateExtractValue(val, 1, "unboxed_val");
     }
 
-    if (var->nodeType == NodeType::NUMBER_BYTE) {
-        llvm::Type* tinyTy = builder.getInt8Ty();
-        if (val->getType()->isFloatingPointTy()) {
-            val = builder.CreateFPToSI(val, tinyTy, "casttiny");
-        } else if (val->getType()->isIntegerTy() && !val->getType()->isIntegerTy(8)) {
-            val = builder.CreateTrunc(val, tinyTy, "casttiny");
-        }
-    } else if (var->nodeType == NodeType::NUMBER_SMALL) {
-        llvm::Type* smallTy = builder.getInt16Ty();
-        if (val->getType()->isFloatingPointTy()) {
-            val = builder.CreateFPToSI(val, smallTy, "castsmall");
-        } else if (val->getType()->isIntegerTy() && !val->getType()->isIntegerTy(16)) {
-            if (val->getType()->isIntegerTy(1)) {
-                val = builder.CreateZExt(val, smallTy, "castsmall");
-            } else {
-                val = builder.CreateTrunc(val, smallTy, "castsmall");
-            }
-        }
-    } else if (var->nodeType == NodeType::NUMBER) {
-        if (val->getType()->isFloatingPointTy()) {
-            val = builder.CreateFPToSI(val, builder.getInt32Ty(), "castit");
-        } else if (val->getType()->isIntegerTy() && !val->getType()->isIntegerTy(32)) {
-            if (val->getType()->isIntegerTy(1)) {
-                val = builder.CreateZExt(val, builder.getInt32Ty(), "castit");
-            } else if (val->getType()->getIntegerBitWidth() < 32) {
-                val = builder.CreateSExt(val, builder.getInt32Ty(), "castit");
-            } else {
-                val = builder.CreateTrunc(val, builder.getInt32Ty(), "castit");
-            }
-        }
-    } else if (var->nodeType == NodeType::NUMBER_LONG) {
-        llvm::Type* longTy = builder.getInt64Ty();
-        if (val->getType()->isFloatingPointTy()) {
-            val = builder.CreateFPToSI(val, longTy, "castlong");
-        } else if (val->getType()->isIntegerTy() && !val->getType()->isIntegerTy(64)) {
-            val = builder.CreateSExt(val, longTy, "castlong");
-        }
-    } else if (var->nodeType == NodeType::NUMBER_DOUBLE) {
-        if (!val->getType()->isDoubleTy()) {
-            if (val->getType()->isFloatingPointTy()) {
-                val = builder.CreateFPExt(val, builder.getDoubleTy(), "castd");
-            } else {
-                val = builder.CreateSIToFP(val, builder.getDoubleTy(), "castd");
-            }
-        }
-    } else if (var->nodeType == NodeType::NUMBER_FLOAT) {
-        if (!val->getType()->isFloatTy()) {
-            if (val->getType()->isFloatingPointTy()) {
-                val = builder.CreateFPTrunc(val, builder.getFloatTy(), "castf");
-            } else {
-                val = builder.CreateSIToFP(val, builder.getFloatTy(), "castf");
-            }
-        }
-    } else if (var->nodeType == NodeType::BOOLEAN) {
-        if (!val->getType()->isIntegerTy(1)) {
-            val = builder.CreateIsNotNull(val, "boolcast");
-        }
-    }
+    visitAssigmentVariables(var, val);
 
     builder.CreateStore(val, var->pointer);
 }
@@ -868,59 +653,9 @@ llvm::Value *CodeGenerator::visitFunction(const ASTNode *node) {
 
             if (arg->type == NodeType::IDENTIFIER) {
                 namedValuesStruct *var = lookupNamedValue(arg->value);
-                if (var) {
-                    llvm::Type *allocType = var->pointer->getAllocatedType();
-                    if (allocType->isArrayTy()) {
-                        llvm::Value *fmtBraceOpen = builder.CreateGlobalString("{");
-                        builder.CreateCall(printfFunc, {fmtBraceOpen});
-
-                        llvm::ArrayType *arrayType = llvm::cast<llvm::ArrayType>(allocType);
-                        llvm::Type *elementType = arrayType->getElementType();
-                        uint64_t count = arrayType->getNumElements();
-
-                        for (uint64_t j = 0; j < count; ++j) {
-
-
-                            llvm::Value *gepPtr = builder.CreateGEP(allocType, var->pointer,
-                                {builder.getInt32(0), builder.getInt32(j)}, "shout.arr.gep");
-                            llvm::Value *elemVal = builder.CreateLoad(elementType, gepPtr, "shout.arr.elem");
-
-
-                            if (elementType->isIntegerTy(1)) {
-                                llvm::Value *extVal = builder.CreateZExt(elemVal, builder.getInt32Ty(), "shout_bool");
-                                llvm::Value *fmtBool = builder.CreateGlobalString("%d");
-                                builder.CreateCall(printfFunc, {fmtBool, extVal});
-                            } else if (elementType->isIntegerTy(64)) {
-                                llvm::Value *fmtLong = builder.CreateGlobalString("%lld");
-                                builder.CreateCall(printfFunc, {fmtLong, elemVal});
-                            } else if (elementType->isIntegerTy()) {
-                                llvm::Value *printVal = elemVal;
-                                if (elementType->isIntegerTy(8) || elementType->isIntegerTy(16)) {
-                                    printVal = builder.CreateSExt(elemVal, builder.getInt32Ty(), "shout_ext");
-                                }
-                                llvm::Value *fmtInt = builder.CreateGlobalString("%d");
-                                builder.CreateCall(printfFunc, {fmtInt, printVal});
-                            } else if (elementType->isDoubleTy()) {
-                                llvm::Value *fmtDbl = builder.CreateGlobalString("%.17g");
-                                builder.CreateCall(printfFunc, {fmtDbl, elemVal});
-                            } else if (elementType->isFloatTy()) {
-                                llvm::Value *extF = builder.CreateFPExt(elemVal, builder.getDoubleTy(), "shout_float");
-                                llvm::Value *fmtFlt = builder.CreateGlobalString("%.7g");
-                                builder.CreateCall(printfFunc, {fmtFlt, extF});
-                            } else if (elementType->isPointerTy()) {
-                                llvm::Value *fmtStr = builder.CreateGlobalString("%s");
-                                builder.CreateCall(printfFunc, {fmtStr, elemVal});
-                            }
-
-                            if (j < count - 1) {
-                                llvm::Value *fmtComma = builder.CreateGlobalString(", ");
-                                builder.CreateCall(printfFunc, {fmtComma});
-                            }
-                        }
-                        llvm::Value *fmtBraceClose = builder.CreateGlobalString("}\n");
-                        builder.CreateCall(printfFunc, {fmtBraceClose});
-                        continue;
-                    }
+                if (var && var->pointer->getAllocatedType()->isArrayTy()) {
+                    indentifierArgumentShout(var, printfFunc);
+                    continue;
                 }
             }
 
@@ -930,48 +665,7 @@ llvm::Value *CodeGenerator::visitFunction(const ASTNode *node) {
             llvm::Type *type = val->getType();
 
             if (type->isStructTy()) {
-                llvm::Value *hasVal = builder.CreateExtractValue(val, 0, "has_val");
-                llvm::Value *innerVal = builder.CreateExtractValue(val, 1, "inner_val");
-
-                llvm::Function *func = builder.GetInsertBlock()->getParent();
-                llvm::BasicBlock *valBB = llvm::BasicBlock::Create(context, "shout.val", func);
-                llvm::BasicBlock *nuloBB = llvm::BasicBlock::Create(context, "shout.nulo", func);
-                llvm::BasicBlock *mergeBB = llvm::BasicBlock::Create(context, "shout.merge", func);
-
-                builder.CreateCondBr(hasVal, valBB, nuloBB);
-
-                builder.SetInsertPoint(valBB);
-                std::string innerFmt;
-                llvm::Value *printVal = innerVal;
-
-                if (innerVal->getType()->isFloatTy()) {
-                    innerFmt = "%.7g";
-                    printVal = builder.CreateFPExt(innerVal, builder.getDoubleTy(), "float_promoted");
-                } else if (innerVal->getType()->isDoubleTy()) {
-                    innerFmt = "%.17g";
-                } else if (innerVal->getType()->isIntegerTy(1)) {
-                    innerFmt = "%d";
-                    printVal = builder.CreateZExt(innerVal, builder.getInt32Ty(), "bool_promoted");
-                } else if (innerVal->getType()->isIntegerTy(64)) {
-                    innerFmt = "%lld";
-                } else if (innerVal->getType()->isIntegerTy()) {
-                    innerFmt = "%d";
-                    if (innerVal->getType()->isIntegerTy(8) || innerVal->getType()->isIntegerTy(16)) {
-                        printVal = builder.CreateSExt(innerVal, builder.getInt32Ty(), "shout_ext");
-                    }
-                } else if (innerVal->getType()->isPointerTy()) {
-                    innerFmt = "%s\n";
-                }
-
-                llvm::Value *fmtVal = builder.CreateGlobalString(innerFmt);
-                builder.CreateCall(printfFunc, {fmtVal, printVal});
-                builder.CreateBr(mergeBB);
-
-                builder.SetInsertPoint(nuloBB);
-                builder.CreateCall(printfFunc, {fmtNuloShared});
-                builder.CreateBr(mergeBB);
-
-                builder.SetInsertPoint(mergeBB);
+                nuloValuesShout(val, printfFunc, fmtNuloShared);
                 continue;
             }
 
@@ -1126,96 +820,13 @@ llvm::Value *CodeGenerator::visitExpression(const ASTNode *node) {
             const ASTNode *leftNode = node->children[0].get();
             const ASTNode *rightNode = node->children[1].get();
 
-              if (node->value == "sino" || node->value == "??") {
-                const ASTNode *leftNode = node->children[0].get();
-                const ASTNode *rightNode = node->children[1].get();
-
-                llvm::Value *leftVal = visitExpression(leftNode);
-                if (!leftVal) return nullptr;
-
-                if (!leftVal->getType()->isStructTy() && !leftVal->getType()->isPointerTy()) {
-                    return leftVal;
-                }
-
-                llvm::Value *hasVal = nullptr;
-                if (leftVal->getType()->isStructTy()) {
-                    hasVal = builder.CreateExtractValue(leftVal, 0, "has_val");
-                } else if (leftVal->getType()->isPointerTy()) {
-                    llvm::Value *nullPtr = llvm::ConstantPointerNull::get(builder.getPtrTy());
-                    hasVal = builder.CreateICmpNE(leftVal, nullPtr, "not_null");
-                }
-
-                llvm::Function *func = builder.GetInsertBlock()->getParent();
-                llvm::BasicBlock *thenBB  = llvm::BasicBlock::Create(context, "sino.then", func);
-                llvm::BasicBlock *elseBB  = llvm::BasicBlock::Create(context, "sino.else", func);
-                llvm::BasicBlock *mergeBB = llvm::BasicBlock::Create(context, "sino.merge", func);
-
-                builder.CreateCondBr(hasVal, thenBB, elseBB);
-
-                builder.SetInsertPoint(thenBB);
-                llvm::Value *thenUnboxed = leftVal;
-                if (leftVal->getType()->isStructTy()) {
-                    thenUnboxed = builder.CreateExtractValue(leftVal, 1, "unboxed_left");
-                }
-                builder.CreateBr(mergeBB);
-                thenBB = builder.GetInsertBlock();
-
-                builder.SetInsertPoint(elseBB);
-                llvm::Value *rightVal = visitExpression(rightNode);
-                builder.CreateBr(mergeBB);
-                elseBB = builder.GetInsertBlock();
-
-                builder.SetInsertPoint(mergeBB);
-
-
-                if (rightVal->getType()->isStructTy()) {
-                    llvm::Value *thenVal = leftVal;
-                    if (!thenVal->getType()->isStructTy()) {
-                        auto currentIP = builder.saveIP();
-
-                        builder.SetInsertPoint(thenBB->getTerminator());
-                        llvm::Value *boxed = llvm::UndefValue::get(rightVal->getType());
-                        boxed = builder.CreateInsertValue(boxed, builder.getInt1(true), 0);
-                        boxed = builder.CreateInsertValue(boxed, thenVal, 1);
-                        thenVal = boxed;
-                        builder.restoreIP(currentIP);
-                    }
-
-                    llvm::PHINode *phi = builder.CreatePHI(rightVal->getType(), 2, "sino.res");
-                    phi->addIncoming(thenVal, thenBB);
-                    phi->addIncoming(rightVal, elseBB);
-                    return phi;
-                }
-
-
-                llvm::PHINode *phi = builder.CreatePHI(rightVal->getType(), 2, "sino.res");
-                phi->addIncoming(thenUnboxed, thenBB);
-                phi->addIncoming(rightVal, elseBB);
-                return phi;
+            if (node->value == "sino" || node->value == "??") {
+                return binaryExpressionSino(node);
             }
 
-            if (node->value == "==" || node->value == "!=") {
-                bool isRightNulo = (rightNode->type == NodeType::NULO);
-                bool isLeftNulo = (leftNode->type == NodeType::NULO);
-
-                if (isRightNulo || isLeftNulo) {
-                    const ASTNode *targetNode = isRightNulo ? leftNode : rightNode;
-                    namedValuesStruct *var = lookupNamedValue(targetNode->value);
-
-                    if (var && var->isNullable) {
-                        if (var->nodeType != NodeType::STRING) {
-                            llvm::Value *structVal = builder.CreateLoad(var->pointer->getAllocatedType(), var->pointer);
-                            llvm::Value *hasVal = builder.CreateExtractValue(structVal, 0, "has_val");
-                            return (node->value == "!=") ? hasVal : builder.CreateNot(hasVal, "is_nulo");
-                        } else {
-                            llvm::Value *ptrVal = builder.CreateLoad(builder.getPtrTy(), var->pointer);
-                            llvm::Value *nullPtr = llvm::ConstantPointerNull::get(builder.getPtrTy());
-                            return (node->value == "!=")
-                                       ? builder.CreateICmpNE(ptrVal, nullPtr)
-                                       : builder.CreateICmpEQ(ptrVal, nullPtr);
-                        }
-                    }
-                }
+            if (node->value == "==" || node->value == "!=" || node->value == "<" ||
+                node->value == ">" || node->value == "<=" || node->value == ">=") {
+                return binaryExpressionComparison(node);
             }
 
             llvm::Value *L = visitExpression(leftNode);
@@ -1226,19 +837,6 @@ llvm::Value *CodeGenerator::visitExpression(const ASTNode *node) {
                 return builder.CreateAnd(toBool(L), toBool(R), "andtmp");
             } else if (node->value == "or") {
                 return builder.CreateOr(toBool(L), toBool(R), "ortmp");
-            }
-
-            if (node->value == "==" || node->value == "!=") {
-                bool isLBool = L->getType()->isIntegerTy(1);
-                bool isRBool = R->getType()->isIntegerTy(1);
-
-                if (isLBool || isRBool) {
-                    llvm::Value *boolL = toBool(L);
-                    llvm::Value *boolR = toBool(R);
-                    return (node->value == "==")
-                               ? builder.CreateICmpEQ(boolL, boolR, "cmptmp")
-                               : builder.CreateICmpNE(boolL, boolR, "cmptmp");
-                }
             }
 
             if (L->getType()->isStructTy()) {
@@ -1298,20 +896,9 @@ llvm::Value *CodeGenerator::visitExpression(const ASTNode *node) {
             } else if (node->value == "/") {
                 if (!isFP) {
                     emitDivisionByZeroCheck(R);
+
                 }
                 return isFP ? builder.CreateFDiv(L, R, "divtmp") : builder.CreateSDiv(L, R, "divtmp");
-            } else if (node->value == "==") {
-                return isFP ? builder.CreateFCmpOEQ(L, R, "cmptmp") : builder.CreateICmpEQ(L, R, "cmptmp");
-            } else if (node->value == "!=") {
-                return isFP ? builder.CreateFCmpONE(L, R, "cmptmp") : builder.CreateICmpNE(L, R, "cmptmp");
-            } else if (node->value == "<") {
-                return isFP ? builder.CreateFCmpOLT(L, R, "cmptmp") : builder.CreateICmpSLT(L, R, "cmptmp");
-            } else if (node->value == ">") {
-                return isFP ? builder.CreateFCmpOGT(L, R, "cmptmp") : builder.CreateICmpSGT(L, R, "cmptmp");
-            } else if (node->value == "<=") {
-                return isFP ? builder.CreateFCmpOLE(L, R, "cmptmp") : builder.CreateICmpSLE(L, R, "cmptmp");
-            } else if (node->value == ">=") {
-                return isFP ? builder.CreateFCmpOGE(L, R, "cmptmp") : builder.CreateICmpSGE(L, R, "cmptmp");
             } else if (node->value == "%") {
                 emitDivisionByZeroCheck(R);
                 return builder.CreateSRem(L, R, "modtmp");

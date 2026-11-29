@@ -73,6 +73,17 @@ class CodeGenerator {
     void emitBoundsCheck(llvm::Value *indexVal, llvm::Type *allocType);
     void emitDivisionByZeroCheck(llvm::Value *divisor);
 
+    void visitArrayElementAssignment(const ASTNode* target, const ASTNode* value);
+    void visitAssigmentNuloVariables(namedValuesStruct *var, const ASTNode* value);
+    void visitAssigmentVariables(namedValuesStruct *var, llvm::Value *val);
+
+    void visitDeclarationNuloVariables(llvm::Value *rawVal, std::string typeName, llvm::AllocaInst* allocaInst, llvm::Type *varType);
+
+    void indentifierArgumentShout(namedValuesStruct *var, llvm::FunctionCallee printfFunc);
+    void nuloValuesShout(llvm::Value *val, llvm::FunctionCallee printfFunc, llvm::Value *fmtNuloShared);
+    llvm::Value *binaryExpressionSino(const ASTNode *node );
+    llvm::Value *binaryExpressionComparison(const ASTNode *node);
+
 
 
 
