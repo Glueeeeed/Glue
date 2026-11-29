@@ -338,17 +338,15 @@ std::unique_ptr<ASTNode> Parser::parseDeclaration() {
 
     consume(TokenType::TYPE, "Syntax Error: expected a type name (e.g., int, string) in declaration");
 
-    if (currentToken().type == TokenType::LBRACKET) {
-        auto arrayDecl = parseArrayDeclaration(type);
-        if (arrayDecl) {
-            consume(TokenType::SEMICOLON, "Syntax Error: expected ';' after array declaration");
-            return arrayDecl;
+    switch (currentToken().type) {
+        case TokenType::LBRACKET: {
+            auto arrayDecl = parseArrayDeclaration(type);
+            if (arrayDecl) {
+                consume(TokenType::SEMICOLON, "Syntax Error: expected ';' after array declaration");
+                return arrayDecl;
+            }
         }
-    }
-
-    if (currentToken().type == TokenType::QUESTION) {
-        isNullable = true;
-        nextToken();
+        case TokenType::QUESTION: isNullable = true; nextToken(); break;
     }
 
     Token idToken = currentToken();
@@ -365,7 +363,6 @@ std::unique_ptr<ASTNode> Parser::parseDeclaration() {
             expect("Syntax Error: non-nulo variable '" + identifier + "' of type '" + type + "' must be initialized with '='",
                    currentToken().filePath, currentToken().line, currentToken().column);
         }
-
         expr = ast.makeNulo("nulo", idToken.line, idToken.column);
     }
 
@@ -394,14 +391,10 @@ std::unique_ptr<ASTNode> Parser::parseFunctionCall() {
         bool isEnd = false;
         while (!isEnd) {
             args.push_back(parseExpression());
-
-            if (currentToken().type == TokenType::RPAREN) {
-                isEnd = true;
-            } else if (currentToken().type == TokenType::COMMA) {
-                nextToken();
-            } else {
-                expect("Syntax Error: expected ',' or ')' between function arguments", currentToken().filePath,
-                       currentToken().line, currentToken().column);
+            switch (currentToken().type) {
+                case TokenType::RPAREN: isEnd = true; break;
+                case TokenType::COMMA:  nextToken(); break;
+                default: expect("Syntax Error: expected ',' or ')' between function arguments", currentToken().filePath, currentToken().line, currentToken().column); break;
             }
         }
     }
