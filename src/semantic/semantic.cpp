@@ -81,13 +81,8 @@ void SemanticAnalyzer::analyseRegistered(const ASTNode* root, bool requireMain) 
 void SemanticAnalyzer::visit(const ASTNode* node) {
     if (!node) return;
     switch (node->type) {
-        case NodeType::PROGRAM: {
-            visitProgram(node);
-            break;
-        }
-        case NodeType::FUNCTION_DECLARATION:
-            visitFunctionDeclaration(node);
-            break;
+        case NodeType::PROGRAM: visitProgram(node); break;
+        case NodeType::FUNCTION_DECLARATION: visitFunctionDeclaration(node); break;
         case NodeType::BLOCK: {
             symbolTable.enterScope();
             for (const auto& child : node->children) {
@@ -96,30 +91,17 @@ void SemanticAnalyzer::visit(const ASTNode* node) {
             symbolTable.exitScope();
             break;
         }
-        case NodeType::DECLARATION:
-            visitDeclaration(node);
-            break;
-        case NodeType::ASSIGNMENT:
-            visitAssignment(node);
-            break;
+        case NodeType::DECLARATION: visitDeclaration(node); break;
+        case NodeType::ASSIGNMENT: visitAssignment(node); break;
         case NodeType::FUNCTION_CALL:
             visitFunctionCall(node);
             for (const auto& child : node->children) {
                 inferType(child.get());
             }
             break;
-        case NodeType::RETURN_STATEMENT: {
-            visitReturn(node);
-            break;
-        }
-        case NodeType::IF_STATEMENT: {
-            visitIf(node);
-            break;
-        }
-        case NodeType::WHILE_STATEMENT: {
-            visitWhile(node);
-            break;
-        }
+        case NodeType::RETURN_STATEMENT: visitReturn(node); break;
+        case NodeType::IF_STATEMENT: visitIf(node); break;
+        case NodeType::WHILE_STATEMENT: visitWhile(node); break;
         case NodeType::CONTINUE_STATEMENT: {
             if (loopDepth == 0) {
                 expect("Compile Error: '" + node->value + "' statement can only be used inside a loop", node->line, node->column);
@@ -132,14 +114,8 @@ void SemanticAnalyzer::visit(const ASTNode* node) {
             }
             break;
         }
-        case NodeType::ARRAY_DECLARATION: {
-            visitArrayDeclaration(node);
-            break;
-        }
-        case NodeType::ARRAY_ACCESS: {
-            visitArrayAccess(node);
-            break;
-        }
+        case NodeType::ARRAY_DECLARATION:  visitArrayDeclaration(node); break;
+        case NodeType::ARRAY_ACCESS: visitArrayAccess(node); break;
         default:
             break;
     }
@@ -232,7 +208,6 @@ NodeType SemanticAnalyzer::inferType(const ASTNode* node) {
             const ASTNode* leftNode = node->children[0].get();
             const ASTNode* rightNode = node->children[1].get();
 
-
             NodeType leftType = inferType(leftNode);
             NodeType rightType = inferType(rightNode);
 
@@ -299,39 +274,14 @@ NodeType SemanticAnalyzer::inferType(const ASTNode* node) {
 
 
 bool SemanticAnalyzer::isCompatible(const std::string& declaredType, NodeType valueType) {
-
-    if (declaredType == "byte" && (valueType == NodeType::NUMBER_BYTE || valueType == NodeType::NULO)) {
-        return true;
-    }
-
-    if (declaredType == "small" && (valueType == NodeType::NUMBER_SMALL || valueType == NodeType::NULO)) {
-        return true;
-    }
-
-    if (declaredType == "int" && (valueType == NodeType::NUMBER || valueType == NodeType::NULO)) {
-        return true;
-    }
-
-    if (declaredType == "long" && (valueType == NodeType::NUMBER_LONG || valueType == NodeType::NULO)) {
-        return true;
-    }
-
-    if (declaredType == "float" && (valueType == NodeType::NUMBER_FLOAT || valueType == NodeType::NULO)) {
-        return true;
-    }
-
-    if (declaredType == "double" && (valueType == NodeType::NUMBER_DOUBLE || valueType == NodeType::NULO)) {
-        return true;
-    }
-
-    if (declaredType == "string" && (valueType == NodeType::STRING || valueType == NodeType::NULO)) {
-        return true;
-    }
-
-    if ((declaredType == "boolean" || declaredType == "bool") && valueType == NodeType::BOOLEAN) {
-        return true;
-    }
-
+    if (declaredType == "byte" && (valueType == NodeType::NUMBER_BYTE || valueType == NodeType::NULO)) return true;
+    if (declaredType == "small" && (valueType == NodeType::NUMBER_SMALL || valueType == NodeType::NULO)) return true;
+    if (declaredType == "int" && (valueType == NodeType::NUMBER || valueType == NodeType::NULO)) return true;
+    if (declaredType == "long" && (valueType == NodeType::NUMBER_LONG || valueType == NodeType::NULO)) return true;
+    if (declaredType == "float" && (valueType == NodeType::NUMBER_FLOAT || valueType == NodeType::NULO)) return true;
+    if (declaredType == "double" && (valueType == NodeType::NUMBER_DOUBLE || valueType == NodeType::NULO)) return true;
+    if (declaredType == "string" && (valueType == NodeType::STRING || valueType == NodeType::NULO)) return true;
+    if ((declaredType == "boolean" || declaredType == "bool") && valueType == NodeType::BOOLEAN) return true;
     return false;
 }
 
@@ -411,109 +361,20 @@ void SemanticAnalyzer::declareSymbol(const ASTNode *node, bool isConst, bool sti
 }
 
 void SemanticAnalyzer::visitAssignment(const ASTNode* node) {
-    const ASTNode* idNode  = node->children[0].get();
-    const ASTNode* valNode = node->children[1].get();
+    const ASTNode* target  = node->children[0].get();
+    const ASTNode* value = node->children[1].get();
 
-    if (idNode->type == NodeType::ARRAY_ACCESS) {
-        const ASTNode* arrayExpr = idNode->children[0].get();
-        const ASTNode* indexExpr = idNode->children[1].get();
-
-        if (arrayExpr->type == NodeType::IDENTIFIER) {
-            std::string arrayName = arrayExpr->value;
-            SymbolInfo* info = symbolTable.lookup(arrayName);
-            if (!info) {
-                expect("Compile Error: variable '" + arrayName + "' is not declared in this scope", arrayExpr->line, arrayExpr->column);
-                return;
-            }
-            if (!info->isArray) {
-                expect("Compile Error: variable '" + arrayName + "' is not an array", arrayExpr->line, arrayExpr->column);
-                return;
-            }
-            if (info->isConst) {
-                expect("Compile Error: cannot assign to array '" + arrayName + "' because it is a constant", idNode->line, idNode->column);
-                return;
-            }
-            NodeType indexType = inferType(indexExpr);
-            bool indexIsNumeric = (indexType == NodeType::NUMBER || indexType == NodeType::NUMBER_BYTE ||
-                                   indexType == NodeType::NUMBER_SMALL || indexType == NodeType::NUMBER_LONG);
-            if (!indexIsNumeric) {
-                expect("Compile Error: array index must be an integer", indexExpr->line, indexExpr->column);
-                return;
-            }
-            NodeType valueType = inferType(valNode);
-            if (!isCompatible(info->elementType, valueType)) {
-                expect("Compile Error: cannot assign " + nodeTypeToString(valueType) +
-                       " to array element of type '" + info->elementType + "'", valNode->line, valNode->column);
-            }
-        }
+    if (target->type == NodeType::ARRAY_ACCESS) {
+        visitArrayElementAssignment(target, value);
         return;
     }
 
-    std::string varName = idNode->value;
-    NodeType valueType = inferType(valNode);
-    bool valueIsNullable = isExprNullable(valNode);
-
-
-    SymbolInfo* info = symbolTable.lookup(varName);
-    if (!info) {
-        expect("Compile Error: variable '" + varName + "' is not declared in this scope", idNode->line, idNode->column);
-    }
-
-    if (info->isConst) {
-        expect("Compile Error: cannot assign to variable '" + varName + "' because it is a constant", idNode->line, idNode->column);
-    }
-
-    if (info->isSticky) {
-
-        if (isWhile) {
-            expect("Compile Error: cannot use 'sticky' variable in while statement", idNode->line, idNode->column);
-        }
-
-        if (info->stickyUsed) {
-            expect("Compile Error: variable '" + varName + "' is 'sticky' and has already been reassigned once", idNode->line, idNode->column);
-        } else {
-            info->stickyUsed = true;
-        }
-    }
-
-    if (!isCompatible(info->type, valueType)) {
-        bool isNumericType = (info->type == "byte" || info->type == "small" || info->type == "int" ||
-                              info->type == "long" || info->type == "float" || info->type == "double");
-        bool isLiteral = (valNode->type == NodeType::NUMBER || valNode->type == NodeType::NUMBER_BYTE ||
-                          valNode->type == NodeType::NUMBER_SMALL || valNode->type == NodeType::NUMBER_LONG ||
-                          valNode->type == NodeType::NUMBER_FLOAT ||
-                          valNode->type == NodeType::NUMBER_DOUBLE);
-
-        if (isNumericType && isLiteral && literalFitsInType(valNode->value, info->type)) {
-        } else if (isNarrowingConversion(info->type, valueType)) {
-            warn("Possible loss of precision: implicit narrowing from " + nodeTypeToString(valueType) + " to '" + info->type + "' for variable '" +
-            varName + "'", valNode->line, valNode->column);
-        }  else {
-            expect("Compile Error: type mismatch; cannot assign " + nodeTypeToString(valueType) + " to variable '" + varName + "' of type '" + info->type
-    + "'", valNode->line, valNode->column);
-        }
-    }
-
-
-    if (!info->isNullable && valueIsNullable) {
-        SymbolInfo* originalInfo = symbolTable.lookupOriginal(varName);
-        if (originalInfo && originalInfo->isNullable) {
-            info->isNullable = true;
-        } else {
-            expect("Compile Error: cannot assign nulo to non-nulo variable '" + varName + "'", valNode->line, valNode->column);
-        }
-    }
+    visitVariableAssignment(target, value);
 }
 
 SymbolInfo* SemanticAnalyzer::visitFunctionCall(const ASTNode* node) {
     std::string funcName = node->value;
     node->resolvedFunctionName.clear();
-
-
-    if (funcName == "random") {
-        if (node->children.size() != 2) expect("Compile Error: function '" + funcName + "' expects 2 arguments, but " + std::to_string(node->children.size()) + " were provided", node->line, node->column);
-    }
-
 
 
     if (funcName == "shout" || funcName == "shin" ) {
@@ -526,94 +387,8 @@ SymbolInfo* SemanticAnalyzer::visitFunctionCall(const ASTNode* node) {
         return nullptr;
     }
 
-    struct ViableOverload {
-        SymbolInfo* info;
-        int score;
-    };
-    std::vector<ViableOverload> viableOverloads;
 
-    for (SymbolInfo& overload : *overloads) {
-        if (node->children.size() != overload.args.size()) {
-            continue;
-        }
-
-        bool matches = true;
-        int score = 0;
-        for (size_t i = 0; i < node->children.size(); ++i) {
-            const ASTNode* argNode = node->children[i].get();
-            const NodeType inferredType = inferType(argNode);
-            const bool argIsNullable = isExprNullable(argNode);
-            const std::string& expectedType = overload.args[i];
-            const NodeType expectedNodeType = mapStringToNodeType(expectedType);
-            const bool expectedNullable = i < overload.argsNullable.size() && overload.argsNullable[i];
-
-            if (overload.isExternalFunction) {
-                if (expectedNodeType != inferredType || argIsNullable ||
-                    (expectedType == "int" && argNode->type == NodeType::NUMBER &&
-                     !literalFitsInType(argNode->value, "int"))) {
-                    matches = false;
-                    break;
-                }
-                continue;
-            }
-
-            if (argNode->type == NodeType::NULO) {
-                if (expectedNullable) {
-                    continue;
-                }
-                matches = false;
-                break;
-            }
-
-            if (!expectedNullable && argIsNullable) {
-                matches = false;
-                break;
-            }
-
-            if (expectedNodeType == inferredType) {
-                continue;
-            }
-
-            const bool expectedIsInt = expectedType == "byte" || expectedType == "small" ||
-                                       expectedType == "int" || expectedType == "long";
-            const bool inferredIsInt = inferredType == NodeType::NUMBER_BYTE ||
-                                       inferredType == NodeType::NUMBER_SMALL ||
-                                       inferredType == NodeType::NUMBER ||
-                                       inferredType == NodeType::NUMBER_LONG;
-            if (!expectedIsInt || !inferredIsInt) {
-                matches = false;
-                break;
-            }
-
-            NodeType expectedIntegerType = NodeType::NUMBER;
-            if (expectedType == "byte") expectedIntegerType = NodeType::NUMBER_BYTE;
-            else if (expectedType == "small") expectedIntegerType = NodeType::NUMBER_SMALL;
-            else if (expectedType == "long") expectedIntegerType = NodeType::NUMBER_LONG;
-
-            const bool isLiteral = argNode->type == NodeType::NUMBER ||
-                                   argNode->type == NodeType::NUMBER_BYTE ||
-                                   argNode->type == NodeType::NUMBER_SMALL ||
-                                   argNode->type == NodeType::NUMBER_LONG;
-            const int expectedPriority = getTypePriority(expectedIntegerType);
-            const int inferredPriority = getTypePriority(inferredType);
-            if (isLiteral) {
-                if (!literalFitsInType(argNode->value, expectedType)) {
-                    matches = false;
-                    break;
-                }
-                score += 1 + std::abs(expectedPriority - inferredPriority);
-            } else if (inferredPriority <= expectedPriority) {
-                score += 1 + expectedPriority - inferredPriority;
-            } else {
-                matches = false;
-                break;
-            }
-        }
-
-        if (matches) {
-            viableOverloads.push_back({&overload, score});
-        }
-    }
+    std::vector<ViableOverload> viableOverloads = findViableOverloads(node, overloads);
 
     std::ostringstream argumentTypes;
     for (size_t i = 0; i < node->children.size(); ++i) {
@@ -681,19 +456,7 @@ void SemanticAnalyzer::visitFunctionDeclaration(const ASTNode* node) {
     }
 
     const ASTNode* bodyNode = node->children.back().get();
-    bool isMain = (funcName == "main" || funcName == "Main");
-    bool hasReturnAtEnd = hasEndingReturn(bodyNode);
-
-    if (isMain) {
-        if (returnType != "int" || returnIsNullable) {
-            expect("Compile Error: 'main' function must return type 'int' (non-nullable)", node->line, node->column);
-        }
-        if (!hasReturnAtEnd) {
-            expect("Compile Error: Function 'main' must end with a return statement", node->line, node->column);
-        }
-    } else if (returnType != "void" && !hasReturnAtEnd) {
-        expect("Compile Error: Function '" + funcName + "' with return type '" + returnType + "' must return a value", node->line, node->column);
-    }
+    validateFunctionReturnRequirements(node, bodyNode,returnIsNullable);
 
     symbolTable.enterScope();
 

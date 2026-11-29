@@ -6,6 +6,11 @@
 #include "scope.h"
 #include "../AST/ast.h"
 
+struct ViableOverload {
+    SymbolInfo* info;
+    int score;
+};
+
 class SemanticAnalyzer {
     Scope symbolTable;
     std::unordered_map<std::string, SymbolInfo> symbols;
@@ -53,7 +58,10 @@ public:
     static bool literalFitsInType(const std::string& literalValue, const std::string& targetType);
     SymbolInfo buildFunctionSymbol(const ASTNode* node);
     void registerFunctionSignatures(const ASTNode* programNode);
-
+    std::vector<ViableOverload> findViableOverloads(const ASTNode* node, std::vector<SymbolInfo>* candidates);
+    void visitArrayElementAssignment(const ASTNode* target, const ASTNode* value);
+    void visitVariableAssignment(const ASTNode* target, const ASTNode* value);
+    void validateFunctionReturnRequirements(const ASTNode* node, const ASTNode* bodyNode,  bool returnIsNullable);
 
 };
 
