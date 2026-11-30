@@ -281,7 +281,7 @@ import core;
 func int main() {
     int? result = divide(12, 0);
     if (result == nulo) {
-        getReason(result); // Prints: Division by zero
+        shout(getReason(result)); // Throws: Division by zero
     } else {
         shout("Result: ", result);
     }
