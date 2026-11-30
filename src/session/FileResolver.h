@@ -5,25 +5,40 @@
 #include <stdexcept>
 #include <string>
 
+#ifndef GLUE_BUILTIN_LIBRARIES_PATH
+#define GLUE_BUILTIN_LIBRARIES_PATH ""
+#endif
+
 class FileResolver {
 public:
     explicit FileResolver(const std::filesystem::path& entryFile,
-                          const std::filesystem::path& projectRoot = {})
-        : projectRoot_(projectRoot.empty() ? findProjectRoot(entryFile) : canonicalize(projectRoot)) {}
+                          const std::filesystem::path& projectRoot = {},
+                          std::filesystem::path builtinLibrariesPath = GLUE_BUILTIN_LIBRARIES_PATH)
+        : projectRoot_(projectRoot.empty() ? findProjectRoot(entryFile) : canonicalize(projectRoot)),
+          builtinLibrariesPath_(builtinLibrariesPath.empty() ? std::filesystem::path{} : canonicalize(builtinLibrariesPath)) {}
 
     std::string resolve(const std::string& moduleName, const std::string& importerPath) const {
         if (!isModuleName(moduleName)) {
             throw std::runtime_error("Invalid import name '" + moduleName + "' in " + importerPath);
         }
 
-        const std::filesystem::path candidate = projectRoot_ / "libs" / (moduleName + ".glue");
-        std::error_code ec;
-        if (!std::filesystem::is_regular_file(candidate, ec) || ec) {
-            throw std::runtime_error("Cannot resolve import '" + moduleName + "' from " + importerPath +
-                                     "; expected file: " + candidate.string());
+        const std::string fileName = moduleName + ".glue";
+        const std::filesystem::path projectCandidate = projectRoot_ / "libs" / fileName;
+        if (isRegularFile(projectCandidate)) {
+            return canonicalize(projectCandidate).string();
         }
 
-        return canonicalize(candidate).string();
+        if (!builtinLibrariesPath_.empty()) {
+            const std::filesystem::path builtinCandidate = builtinLibrariesPath_ / fileName;
+            if (isRegularFile(builtinCandidate)) {
+                return canonicalize(builtinCandidate).string();
+            }
+            throw std::runtime_error("Cannot resolve import '" + moduleName + "' from " + importerPath +
+                                     "; searched: " + projectCandidate.string() + " and " + builtinCandidate.string());
+        }
+
+        throw std::runtime_error("Cannot resolve import '" + moduleName + "' from " + importerPath +
+                                 "; expected file: " + projectCandidate.string());
     }
 
     const std::filesystem::path& projectRoot() const {
@@ -32,6 +47,12 @@ public:
 
 private:
     std::filesystem::path projectRoot_;
+    std::filesystem::path builtinLibrariesPath_;
+
+    static bool isRegularFile(const std::filesystem::path& path) {
+        std::error_code ec;
+        return std::filesystem::is_regular_file(path, ec) && !ec;
+    }
 
     static std::filesystem::path canonicalize(const std::filesystem::path& path) {
         std::error_code ec;
