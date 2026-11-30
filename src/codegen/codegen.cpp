@@ -66,6 +66,10 @@ void CodeGenerator::generateCode(const ASTNode *node) {
 }
 
 void CodeGenerator::generateCode(const std::vector<const ASTNode*>& roots) {
+    generateCode(roots, std::vector<std::string>(roots.size()));
+}
+
+void CodeGenerator::generateCode(const std::vector<const ASTNode*>& roots, const std::vector<std::string>& sourceFiles) {
     module = std::make_unique<llvm::Module>("glue_auto", context);
     module->setTargetTriple(llvm::Triple(llvm::sys::getDefaultTargetTriple()));
 
@@ -73,7 +77,9 @@ void CodeGenerator::generateCode(const std::vector<const ASTNode*>& roots) {
     loopStack.clear();
     externalFunctionABIs.clear();
     hasExternalDeclarations = false;
-    for (const ASTNode* root : roots) {
+    for (size_t i = 0; i < roots.size(); ++i) {
+        const ASTNode* root = roots[i];
+        currentFilePath = i < sourceFiles.size() ? sourceFiles[i] : "";
         if (root) {
             for (const auto& child : root->children) {
                 if (child && child->type == NodeType::EXTERNAL_FUNCTION_DECLARATION) {
@@ -83,9 +89,11 @@ void CodeGenerator::generateCode(const std::vector<const ASTNode*>& roots) {
         }
         declareFunctions(root);
     }
-    for (const ASTNode* root : roots) {
-        generate(root);
+    for (size_t i = 0; i < roots.size(); ++i) {
+        currentFilePath = i < sourceFiles.size() ? sourceFiles[i] : "";
+        generate(roots[i]);
     }
+    currentFilePath = sourceFiles.empty() ? "" : sourceFiles.front();
 
     save();
 }
@@ -1079,7 +1087,7 @@ llvm::Value *CodeGenerator::visitArrayAccess(const ASTNode *node) {
 void CodeGenerator::saveIr(const std::string& filename) {
     std::error_code EC;
     if (EC) {
-        std::cerr << "Error: failed to open '" << filename << "'\n";
+        std::cerr << sourcePrefix() << "Error: failed to open '" << filename << "'\n";
         return;
     }
     llvm::raw_fd_ostream out(filename, EC);
@@ -1140,7 +1148,7 @@ void CodeGenerator::runJit() {
 
     auto jitResult = llvm::orc::LLJITBuilder().create();
     if (!jitResult) {
-        std::cerr << "[Glue] Error: failed to create JIT!\n";
+        std::cerr << sourcePrefix() << "[Glue] Error: failed to create JIT!\n";
         llvm::consumeError(jitResult.takeError());
         return;
     }
@@ -1148,7 +1156,7 @@ void CodeGenerator::runJit() {
 
     std::string runtimeObj = "runtime.o";
     if (runProcess({"clang", "-c", "-fPIC", GLUE_RUNTIME_SOURCE_PATH, "-o", runtimeObj}) != 0) {
-        std::cerr << "[Glue] JIT Error: failed to compile runtime.c!\n";
+        std::cerr << sourcePrefix() << "[Glue] JIT Error: failed to compile runtime.c!\n";
         return;
     }
 
@@ -1156,13 +1164,13 @@ void CodeGenerator::runJit() {
         std::error_code EC;
         auto runtimeBuffer = llvm::MemoryBuffer::getFile(runtimeObj);
         if (EC) {
-            std::cerr << "[Glue] JIT Error: failed to load " << runtimeObj << ": " << EC.message() << "\n";
+            std::cerr << sourcePrefix() << "[Glue] JIT Error: failed to load " << runtimeObj << ": " << EC.message() << "\n";
             std::string delCmd = "rm -f " + runtimeObj;
             system(delCmd.c_str());
             return;
         }
         if (auto err = jit->addObjectFile(std::move(*runtimeBuffer))) {
-            std::cerr << "[Glue] JIT Error: failed to load runtime object file!\n";
+            std::cerr << sourcePrefix() << "[Glue] JIT Error: failed to load runtime object file!\n";
             llvm::consumeError(std::move(err));
             std::string delCmd = "rm -f " + runtimeObj;
             system(delCmd.c_str());
@@ -1182,7 +1190,7 @@ void CodeGenerator::runJit() {
     llvm::SMDiagnostic diag;
     auto jitModule = llvm::parseIR(buffer->getMemBufferRef(), diag, *jitContext);
     if (!jitModule) {
-        std::cerr << "[Glue] JIT Error: failed to parse IR for JIT context: " << diag.getMessage().str() << "\n";
+        std::cerr << sourcePrefix() << "[Glue] JIT Error: failed to parse IR for JIT context: " << diag.getMessage().str() << "\n";
         std::string delCmd = "rm -f " + runtimeObj;
         system(delCmd.c_str());
         return;
@@ -1193,7 +1201,7 @@ void CodeGenerator::runJit() {
     llvm::orc::ThreadSafeModule tsModule(std::move(jitModule), std::move(jitContext));
 
     if (auto err = jit->addIRModule(std::move(tsModule))) {
-        std::cerr << "[Glue] JIT Error: failed to load module!\n";
+        std::cerr << sourcePrefix() << "[Glue] JIT Error: failed to load module!\n";
         llvm::consumeError(std::move(err));
         std::string delCmd = "rm -f " + runtimeObj;
         system(delCmd.c_str());
@@ -1202,7 +1210,7 @@ void CodeGenerator::runJit() {
 
     auto mainAddrResult = jit->lookup("main");
     if (auto err = mainAddrResult.takeError()) {
-        std::cerr << "[Glue] JIT Error: failed to find main function!\n";
+        std::cerr << sourcePrefix() << "[Glue] JIT Error: failed to find main function!\n";
         llvm::consumeError(std::move(err));
         std::string delCmd = "rm -f " + runtimeObj;
         system(delCmd.c_str());
@@ -1228,6 +1236,9 @@ void CodeGenerator::run() {
 
 void CodeGenerator::expect(std::string msg) {
     std::stringstream stream;
+    if (!currentFilePath.empty()) {
+        stream << currentFilePath << ": ";
+    }
     stream << msg << std::endl;
     throw ParseError(stream.str());
 }

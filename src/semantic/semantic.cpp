@@ -290,8 +290,14 @@ bool SemanticAnalyzer::isCompatible(const std::string& declaredType, NodeType va
 
 void SemanticAnalyzer::expect(std::string msg, int line, int column) {
     std::stringstream stream;
+    if (!currentFilePath.empty()) {
+        stream << currentFilePath;
+        if (line > 0) {
+            stream << " at " << line << ":" << column << "\n";
+        }
+    }
     stream << msg;
-    if (line > 0) {
+    if (currentFilePath.empty() && line > 0) {
         stream << " at " << line << ":" << column;
     }
     stream << std::endl;
@@ -301,6 +307,9 @@ void SemanticAnalyzer::expect(std::string msg, int line, int column) {
 void SemanticAnalyzer::warn(std::string msg, int line, int column) {
     std::stringstream stream;
     stream << "Warning: " << msg;
+    if (!currentFilePath.empty()) {
+        stream << " in " << currentFilePath;
+    }
     if (line > 0) {
         stream << " at " << line << ":" << column;
     }

@@ -45,6 +45,8 @@ class CodeGenerator {
     llvm::Function* currentFunction = nullptr;
     bool hasExternalDeclarations = false;
     std::unordered_map<std::string, ExternalFunctionABI> externalFunctionABIs;
+    std::string currentFilePath;
+    std::string sourcePrefix() const { return currentFilePath.empty() ? "" : currentFilePath + ": "; }
     void enterScope();
     void exitScope();
     namedValuesStruct* lookupNamedValue(const std::string& name);
@@ -105,6 +107,7 @@ public:
     : context(ctx), builder(context) {}
     void generateCode(const ASTNode* node);
     void generateCode(const std::vector<const ASTNode*>& roots);
+    void generateCode(const std::vector<const ASTNode*>& roots, const std::vector<std::string>& sourceFiles);
     void generate(const ASTNode* node);
 
     void saveIr(const std::string& filename = "gir.ll");

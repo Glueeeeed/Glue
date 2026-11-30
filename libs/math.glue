@@ -1,0 +1,113 @@
+/*g
+    HarkMath Library
+    Math functions for Glue
+
+    Created By BeardedPirate1984
+g*/
+
+
+externo func double glue_round(double value);
+
+
+func double round(double value){
+    return glue_round(value);
+}
+
+
+func double pow(double n, int x){
+    if (x == 0){
+        if (n == 0){
+            return 0.0;
+        }
+        else{
+            return 1.0;
+        }
+    }
+    else{
+        int counter = "1";
+        double result = n;
+        while (counter < x){
+            result = result * n;
+            counter = counter + 1;
+        }
+        return result;
+    }
+    return 0.0;
+}
+
+func double sqrt(double x){
+    double init = x/2;
+    int counter = 0;
+    if (x <= 0){
+        return 0.0;
+    }
+    else{
+        while (counter < 5){
+        init = ((init + (x / init)) / 2);
+        counter = counter + 1;
+    }
+    return init;
+    }
+    return 0.0;
+    
+}
+
+func double abs(double x){
+    if (x > 0){
+        return x;
+    }
+    else {
+        return x * -1;
+    }
+    return 0.0;
+}
+
+func double max(double x, double y){
+    if (x >= y){
+        return x;
+    }
+    else{
+        return y;
+    }
+    return 0.0;
+}
+
+func double min(double x, double y){
+    if (x <= y){
+        return x;
+    }
+    else{
+        return y;
+    }
+    return 0.0;
+}
+
+func double clamp(double x, double min, double max){
+    if (x > max){
+        return max;
+    }
+    else if (x < min){
+        return min;
+    }
+    return 0.0;
+}
+
+func double pi(){
+    return 3.14159265358979323846264338327950288;
+}
+
+func double root(double x, int n){
+    double init = x/2;
+    int counter = 0;
+    if (x == 0){
+        return 0.0;
+    }
+    else{
+        while (counter < 5){
+        init = (init + (x / (init * (n - 1))) / 2);
+        counter = counter + 1;
+    }
+    return init;
+    }
+    return 0.0;
+}

@@ -155,10 +155,12 @@ public:
 
         analysisStarted_ = true;
         for (const auto& unit : units_) {
+            semantic_.setCurrentFilePath(unit.canonicalPath);
             semantic_.registerFunctionSignatures(unit.ast->getRoot());
         }
 
         for (const auto& unit : units_) {
+            semantic_.setCurrentFilePath(unit.canonicalPath);
             semantic_.analyseRegistered(unit.ast->getRoot(), unit.canonicalPath == entryPath_);
         }
         analysisComplete_ = true;
@@ -174,11 +176,14 @@ public:
 
         codegenStarted_ = true;
         std::vector<const ASTNode*> roots;
+        std::vector<std::string> sourceFiles;
         roots.reserve(units_.size());
+        sourceFiles.reserve(units_.size());
         for (const auto& unit : units_) {
             roots.push_back(unit.ast->getRoot());
+            sourceFiles.push_back(unit.canonicalPath);
         }
-        codeGenerator_.generateCode(roots);
+        codeGenerator_.generateCode(roots, sourceFiles);
         codegenComplete_ = true;
     }
 

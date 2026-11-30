@@ -17,6 +17,7 @@ class SemanticAnalyzer {
     std::string currentFunctionReturnType;
     bool currentFunctionIsNullable;
     std::string currentFunctionName;
+    std::string currentFilePath;
     int loopDepth = 0;
     int isWhile = 0;
     bool requireMainInProgram = true;
@@ -33,7 +34,8 @@ public:
     NodeType inferType(const ASTNode* node);
     bool isCompatible(const std::string& declaredType, NodeType valueType);
     void declareSymbol(const ASTNode* node, bool isConst, bool stickyUsed, bool isSticky);
-    static void expect(std::string msg, int line = 0, int column = 0);
+    void expect(std::string msg, int line = 0, int column = 0);
+    void setCurrentFilePath(const std::string& filePath) { currentFilePath = filePath; }
 
     static int getTypePriority(NodeType t);
     static NodeType promoteTypes(NodeType left, NodeType right);

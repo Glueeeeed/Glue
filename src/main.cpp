@@ -1,11 +1,9 @@
 #include <fstream>
+#include <algorithm>
 #include <iostream>
-#include <stdexcept>
 #include <string>
-#include "parser/parser.h"
 #include "codegen/codegen.h"
 #include "llvm/IR/LLVMContext.h"
-#include "llvm/IR/IRBuilder.h"
 #include "session/CompilationSession.h"
 using namespace std;
 
@@ -144,7 +142,18 @@ int main(int argc, char* argv[]) {
             session.compileAndRun(opts.outputBin, opts.run, opts.optimization);
         }
     } catch (const std::exception& e) {
-        std::cerr << e.what() << '\n';
+        const std::string message = e.what();
+        bool hasSourcePath = message.find(session.entryPath()) != std::string::npos;
+        if (!hasSourcePath) {
+            hasSourcePath = std::any_of(session.units().begin(), session.units().end(),
+                                        [&message](const SourceUnit& unit) {
+                                            return message.find(unit.canonicalPath) != std::string::npos;
+                                        });
+        }
+        if (!hasSourcePath) {
+            std::cerr << session.entryPath() << ": ";
+        }
+        std::cerr << message << '\n';
         return 2;
     }
 

@@ -58,6 +58,8 @@ std::vector<Token> lexer(const char* input) {
         }
 
         if (i + 1 < len && content[i] == '/' && content[i+1] == '*' && content[i+2] == 'g') {
+            const int startLine = line;
+            const int startColumn = column;
             i += 2;
             column += 2;
             while (i + 1 < len && !(content[i] == 'g' && content[i+1] == '*' && content[i+2] == '/')) {
@@ -74,7 +76,8 @@ std::vector<Token> lexer(const char* input) {
                 i += 3;
                 column += 2;
             } else {
-                std::cerr << "Error: Unclosed block comment starting on line " << line << "\n";
+                std::cerr << "Error: " << filePath << " at " << startLine << ":" << startColumn
+                          << ": unclosed block comment\n";
             }
             continue;
         }
@@ -268,7 +271,8 @@ std::vector<Token> lexer(const char* input) {
             if (i < len && content[i] == '\"') {
                 i++; column++;
             } else {
-                std::cerr << "Unterminated string starting at " << line << ":" << start_column << '\n';
+                std::cerr << "Error: " << filePath << " at " << line << ":" << start_column
+                          << ": unterminated string\n";
             }
             tokens.push_back({TokenType::STRING, word, filePath, line, start_column});
             continue;
