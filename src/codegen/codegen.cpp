@@ -1097,6 +1097,9 @@ void CodeGenerator::compileAndRun(const std::string& outputBin, bool execute, st
 
     std::vector<std::string> compileArgs = {"clang", optimization, "gir.ll", GLUE_RUNTIME_SOURCE_PATH};
     compileArgs.insert(compileArgs.end(), linkCFiles.begin(), linkCFiles.end());
+#if defined(__unix__) && !defined(__APPLE__)
+    compileArgs.push_back("-lm");
+#endif
     compileArgs.push_back("-o");
     compileArgs.push_back(executable);
 #if defined(_WIN32) || defined(_WIN64)
