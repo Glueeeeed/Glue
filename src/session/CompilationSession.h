@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "FileResolver.h"
+#include "../ResourcePaths.h"
 #include "SourceUnit.h"
 #include "../codegen/codegen.h"
 #include "../parser/parser.h"
@@ -28,7 +29,9 @@ inline std::string normalizePath(const std::string& rawPath) {
 class CompilationSession {
 public:
     explicit CompilationSession(std::string entryFile, std::filesystem::path projectRoot = {})
-        : entryPath_(normalizePath(entryFile)), fileResolver_(entryPath_, projectRoot), codeGenerator_(context_) {}
+        : entryPath_(normalizePath(entryFile)), resourcePaths_(),
+          fileResolver_(entryPath_, projectRoot, resourcePaths_.builtinLibrariesPath()),
+          codeGenerator_(context_, resourcePaths_.runtimeSourcePath()) {}
 
     void loadEntry() {
         addUnit(entryPath_);
@@ -239,6 +242,7 @@ public:
 private:
     std::string entryPath_;
     std::vector<SourceUnit> units_;
+    ResourcePaths resourcePaths_;
     FileResolver fileResolver_;
     SemanticAnalyzer semantic_;
     llvm::LLVMContext context_;

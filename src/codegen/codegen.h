@@ -6,9 +6,11 @@
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/ExecutionEngine/Orc/LLJIT.h"
 #include "../AST/ast.h"
+#include <filesystem>
 #include <iostream>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 struct namedValuesStruct {
@@ -46,6 +48,7 @@ class CodeGenerator {
     bool hasExternalDeclarations = false;
     std::unordered_map<std::string, ExternalFunctionABI> externalFunctionABIs;
     std::string currentFilePath;
+    std::filesystem::path runtimeSourcePath_;
     std::string sourcePrefix() const { return currentFilePath.empty() ? "" : currentFilePath + ": "; }
     void enterScope();
     void exitScope();
@@ -103,8 +106,8 @@ class CodeGenerator {
 
 public:
 
-    explicit CodeGenerator(llvm::LLVMContext &ctx)
-    : context(ctx), builder(context) {}
+    explicit CodeGenerator(llvm::LLVMContext &ctx, std::filesystem::path runtimeSourcePath = {})
+    : context(ctx), builder(context), runtimeSourcePath_(std::move(runtimeSourcePath)) {}
     void generateCode(const ASTNode* node);
     void generateCode(const std::vector<const ASTNode*>& roots);
     void generateCode(const std::vector<const ASTNode*>& roots, const std::vector<std::string>& sourceFiles);

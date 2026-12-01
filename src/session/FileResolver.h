@@ -4,18 +4,17 @@
 #include <filesystem>
 #include <stdexcept>
 #include <string>
-
-#ifndef GLUE_BUILTIN_LIBRARIES_PATH
-#define GLUE_BUILTIN_LIBRARIES_PATH ""
-#endif
+#include "../ResourcePaths.h"
 
 class FileResolver {
 public:
     explicit FileResolver(const std::filesystem::path& entryFile,
                           const std::filesystem::path& projectRoot = {},
-                          std::filesystem::path builtinLibrariesPath = GLUE_BUILTIN_LIBRARIES_PATH)
+                          std::filesystem::path builtinLibrariesPath = {})
         : projectRoot_(projectRoot.empty() ? findProjectRoot(entryFile) : canonicalize(projectRoot)),
-          builtinLibrariesPath_(builtinLibrariesPath.empty() ? std::filesystem::path{} : canonicalize(builtinLibrariesPath)) {}
+          builtinLibrariesPath_(builtinLibrariesPath.empty()
+                                    ? ResourcePaths().builtinLibrariesPath()
+                                    : canonicalize(builtinLibrariesPath)) {}
 
     std::string resolve(const std::string& moduleName, const std::string& importerPath) const {
         if (!isModuleName(moduleName)) {

@@ -27,10 +27,6 @@
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/Path.h"
 
-#ifndef GLUE_RUNTIME_SOURCE_PATH
-#define GLUE_RUNTIME_SOURCE_PATH "../libs/runtime.c"
-#endif
-
 namespace {
 int runProcess(const std::vector<std::string>& arguments) {
     std::vector<char*> argv;
@@ -58,6 +54,14 @@ int runProcess(const std::vector<std::string>& arguments) {
     if (WIFSIGNALED(status)) return 128 + WTERMSIG(status);
     return -1;
 #endif
+}
+
+std::string runtimeSourcePath(const std::filesystem::path& path) {
+    std::error_code ec;
+    if (path.empty() || !std::filesystem::is_regular_file(path, ec) || ec) {
+        throw std::runtime_error("[Glue] Cannot find runtime.c beside the compiler. Install the Glue libraries with the compiler or set GLUE_HOME to the installation directory.");
+    }
+    return path.string();
 }
 }
 
@@ -1096,6 +1100,7 @@ void CodeGenerator::saveIr(const std::string& filename) {
 
 void CodeGenerator::compileAndRun(const std::string& outputBin, bool execute, std::string optimization,
                                   const std::vector<std::string>& linkCFiles) {
+    const std::string runtimePath = runtimeSourcePath(runtimeSourcePath_);
     saveIr("gir.ll");
 #if defined(_WIN32) || defined(_WIN64)
     const std::string executable = outputBin + ".exe";
@@ -1103,7 +1108,7 @@ void CodeGenerator::compileAndRun(const std::string& outputBin, bool execute, st
     const std::string executable = outputBin;
 #endif
 
-    std::vector<std::string> compileArgs = {"clang", optimization, "gir.ll", GLUE_RUNTIME_SOURCE_PATH};
+    std::vector<std::string> compileArgs = {"clang", optimization, "gir.ll", runtimePath};
     compileArgs.insert(compileArgs.end(), linkCFiles.begin(), linkCFiles.end());
 #if defined(__unix__) && !defined(__APPLE__)
     compileArgs.push_back("-lm");
@@ -1139,6 +1144,7 @@ void CodeGenerator::compileAndRun(const std::string& outputBin, bool execute, st
 }
 
 void CodeGenerator::runJit() {
+    const std::string runtimePath = runtimeSourcePath(runtimeSourcePath_);
     if (hasExternalDeclarations) {
         throw std::runtime_error("[Glue] JIT does not support programs with externo declarations; use native compilation with C sources beside imported Glue modules");
     }
@@ -1155,7 +1161,7 @@ void CodeGenerator::runJit() {
     auto &jit = *jitResult;
 
     std::string runtimeObj = "runtime.o";
-    if (runProcess({"clang", "-c", "-fPIC", GLUE_RUNTIME_SOURCE_PATH, "-o", runtimeObj}) != 0) {
+    if (runProcess({"clang", "-c", "-fPIC", runtimePath, "-o", runtimeObj}) != 0) {
         std::cerr << sourcePrefix() << "[Glue] JIT Error: failed to compile runtime.c!\n";
         return;
     }

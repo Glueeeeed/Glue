@@ -14,7 +14,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential cmake ninja-build ca-certificates gnupg wget lsb-release
+            build-essential cmake ninja-build ca-certificates gnupg wget lsb-release zip unzip
           wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc
           echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-22 main" | sudo tee /etc/apt/sources.list.d/llvm-22.list
           sudo apt-get update
@@ -26,8 +26,38 @@ jobs:
           -DLLVM_DIR="$(llvm-config-22 --cmakedir)"
       - name: Build
         run: cmake --build build --parallel
-      - name: Smoke test
+
+      - name: Package Linux compiler
+        shell: bash
         run: |
-          ./build/glue --help
-          ./build/glue test-array.glue --output "$RUNNER_TEMP/glue-test"
-          "$RUNNER_TEMP/glue-test"
+          set -euo pipefail
+          package="$RUNNER_TEMP/glue-linux-x86_64"
+
+          cmake --install build --prefix "$package"
+          mkdir -p "$package/toolchain"
+          cp -a /usr/lib/llvm-22 "$package/toolchain/"
+
+          mkdir -p dist
+          (cd "$RUNNER_TEMP" && zip -qr "$GITHUB_WORKSPACE/dist/glue-linux-x86_64.zip" glue-linux-x86_64)
+
+      - name: Test packaged ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/unpacked" "$RUNNER_TEMP/smoke"
+          unzip -q dist/glue-linux-x86_64.zip -d "$RUNNER_TEMP/unpacked"
+          package="$RUNNER_TEMP/unpacked/glue-linux-x86_64"
+
+          export PATH="$package/toolchain/llvm-22/bin:$PATH"
+          export LD_LIBRARY_PATH="$package/toolchain/llvm-22/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
+          cp Examples/hello.glue "$RUNNER_TEMP/smoke/"
+          cd "$RUNNER_TEMP/smoke"
+          env -u GLUE_HOME "$package/bin/glue" hello.glue --output hello-aot
+          ./hello-aot
+          env -u GLUE_HOME "$package/bin/glue" hello.glue --jit
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: glue-linux-x86_64
+          path: dist/glue-linux-x86_64.zip
