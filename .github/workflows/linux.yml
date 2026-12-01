@@ -52,7 +52,7 @@ jobs:
           set -euo pipefail
           mkdir -p dist
           echo "Creating ZIP from $RUNNER_TEMP/glue-linux-x86_64"
-          (cd "$RUNNER_TEMP" && zip -qr "$GITHUB_WORKSPACE/dist/glue-linux-x86_64.zip" glue-linux-x86_64)
+          (cd "$RUNNER_TEMP" && zip -r -1 "$GITHUB_WORKSPACE/dist/glue-linux-x86_64.zip" glue-linux-x86_64)
           ls -lh dist/glue-linux-x86_64.zip
 
       - name: Test packaged ZIP
