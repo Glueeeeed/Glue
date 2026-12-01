@@ -27,18 +27,33 @@ jobs:
       - name: Build
         run: cmake --build build --parallel
 
-      - name: Package Linux compiler
+      - name: Install Linux compiler package
         shell: bash
         run: |
           set -euo pipefail
           package="$RUNNER_TEMP/glue-linux-x86_64"
-
           cmake --install build --prefix "$package"
+
+      - name: Copy LLVM toolchain into package
+        shell: bash
+        run: |
+          set -euo pipefail
+          package="$RUNNER_TEMP/glue-linux-x86_64"
+          echo "LLVM directory size before copy:"
+          du -sh /usr/lib/llvm-22
           mkdir -p "$package/toolchain"
           cp -a /usr/lib/llvm-22 "$package/toolchain/"
+          echo "LLVM directory size after copy:"
+          du -sh "$package/toolchain/llvm-22"
 
+      - name: Create Linux ZIP package
+        shell: bash
+        run: |
+          set -euo pipefail
           mkdir -p dist
+          echo "Creating ZIP from $RUNNER_TEMP/glue-linux-x86_64"
           (cd "$RUNNER_TEMP" && zip -qr "$GITHUB_WORKSPACE/dist/glue-linux-x86_64.zip" glue-linux-x86_64)
+          ls -lh dist/glue-linux-x86_64.zip
 
       - name: Test packaged ZIP
         shell: bash
