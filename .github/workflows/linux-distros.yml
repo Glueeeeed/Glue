@@ -5,6 +5,11 @@ on:
     workflows: ["Linux CI"]
     types: [completed]
   workflow_dispatch:
+    inputs:
+      run_id:
+        description: ID of a successful Linux CI run from a push
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -14,7 +19,9 @@ jobs:
   test-distros:
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      github.event.workflow_run.conclusion == 'success'
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push')
+    name: Test on ${{ matrix.name }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -34,13 +41,29 @@ jobs:
       - name: Checkout repository (for test examples)
         uses: actions/checkout@v4
 
+      - name: Validate source Linux CI run
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          gh api "repos/$REPOSITORY/actions/runs/$RUN_ID" | jq -e \
+            --arg repository "$REPOSITORY" \
+            '.event == "push" and
+             .conclusion == "success" and
+             .path == ".github/workflows/linux.yml" and
+             .head_repository.full_name == $repository' >/dev/null
+
       - name: Download packaged ZIP artifact
         uses: actions/download-artifact@v4
         with:
           name: glue-linux-x86_64
           path: artifact
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          run-id: ${{ github.event.workflow_run.id || '' }}
+          run-id: ${{ github.event.workflow_run.id || inputs.run_id }}
 
       - name: Run smoke tests inside container
         shell: bash
@@ -69,4 +92,4 @@ jobs:
             -v "$PWD:/work/repo:ro" \
             -v "$PWD/artifact:/work/artifact:ro" \
             "${{ matrix.image }}" \
-            sh -lc "$test_script"
+            bash -lc "$test_script"
