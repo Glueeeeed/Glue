@@ -1,0 +1,72 @@
+name: Linux Distros Test
+
+on:
+  workflow_run:
+    workflows: ["Linux CI"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  test-distros:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Ubuntu 24.04 (Noble)
+            image: ubuntu:24.04
+            setup: "apt-get update && apt-get install -y --no-install-recommends unzip ca-certificates build-essential"
+          - name: Fedora (Latest)
+            image: fedora:latest
+            setup: "dnf install -y unzip @development-tools"
+          - name: Arch Linux (Latest)
+            image: archlinux:latest
+            setup: "pacman -Syu --noconfirm unzip base-devel"
+
+    steps:
+      - name: Checkout repository (for test examples)
+        uses: actions/checkout@v4
+
+      - name: Download packaged ZIP artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: glue-linux-x86_64
+          path: artifact
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ github.event.workflow_run.id || '' }}
+
+      - name: Run smoke tests inside container
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          test_script='
+            set -euo pipefail
+            '"${{ matrix.setup }}"'
+
+            mkdir -p /tmp/unpacked /tmp/smoke
+            unzip -q /work/artifact/glue-linux-x86_64.zip -d /tmp/unpacked
+            package="/tmp/unpacked/glue-linux-x86_64"
+
+            export PATH="$package/toolchain/llvm-22/bin:$PATH"
+            export LD_LIBRARY_PATH="$package/toolchain/llvm-22/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
+            cp /work/repo/Examples/hello.glue /tmp/smoke/
+            cd /tmp/smoke
+            env -u GLUE_HOME "$package/bin/glue" hello.glue --output hello-aot
+            ./hello-aot
+            env -u GLUE_HOME "$package/bin/glue" hello.glue --jit
+          '
+
+          docker run --rm \
+            -v "$PWD:/work/repo:ro" \
+            -v "$PWD/artifact:/work/artifact:ro" \
+            "${{ matrix.image }}" \
+            sh -lc "$test_script"
