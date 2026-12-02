@@ -14,7 +14,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential cmake ninja-build ca-certificates gnupg wget lsb-release zip unzip libedit2 libz3-4
+            build-essential cmake ninja-build ca-certificates gnupg wget lsb-release zip unzip libedit2 libz3-4 libxml2
           wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc
           echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-22 main" | sudo tee /etc/apt/sources.list.d/llvm-22.list
           sudo apt-get update
@@ -73,6 +73,21 @@ jobs:
             exit 1
           fi
           cp -L --remove-destination "$z3_library" "$package/toolchain/llvm-22/lib/"
+          llvm_lib_dir="$package/toolchain/llvm-22/lib"
+          xml_library="$(ldconfig -p | awk '$1 == "libxml2.so.2" { print $NF; exit }')"
+          if [[ ! -e "$xml_library" ]]; then
+            echo "Could not locate libxml2.so.2 on the build runner" >&2
+            exit 1
+          fi
+          cp -L --remove-destination "$xml_library" "$llvm_lib_dir/libxml2.so.2"
+          while IFS=$'\t' read -r soname library; do
+            case "$soname" in
+              libc.so.*|libm.so.*|libpthread.so.*|libdl.so.*|librt.so.*|libresolv.so.*|ld-linux*|linux-vdso*)
+                continue
+                ;;
+            esac
+            cp -L --remove-destination "$library" "$llvm_lib_dir/$soname"
+          done < <(ldd "$xml_library" | awk '$2 == "=>" && $3 ~ /^\// { print $1 "\t" $3 }')
           echo "LLVM directory size after copy:"
           du -sh "$package/toolchain/llvm-22"
 
