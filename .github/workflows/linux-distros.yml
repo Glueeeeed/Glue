@@ -29,13 +29,13 @@ jobs:
         include:
           - name: Ubuntu 24.04 (Noble)
             image: ubuntu:24.04
-            setup: "apt-get update && apt-get install -y --no-install-recommends unzip ca-certificates build-essential"
+            setup: "apt-get update && apt-get install -y --no-install-recommends unzip ca-certificates build-essential libtinfo6"
           - name: Fedora (Latest)
             image: fedora:latest
-            setup: "dnf install -y unzip @development-tools"
+            setup: "dnf install -y unzip ncurses-libs @development-tools"
           - name: Arch Linux (Latest)
             image: archlinux:latest
-            setup: "pacman -Syu --noconfirm unzip base-devel"
+            setup: "pacman -Syu --noconfirm unzip ncurses base-devel"
 
     steps:
       - name: Checkout repository (for test examples)
