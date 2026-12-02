@@ -52,6 +52,15 @@ jobs:
             exit 1
           fi
           cp -L --remove-destination "$clang_cpp_library" "$package/toolchain/llvm-22/lib/"
+          llvm_library=/usr/lib/llvm-22/lib/libLLVM.so.22.1
+          if [[ ! -e "$llvm_library" ]]; then
+            llvm_library="$(ldconfig -p | awk '$1 == "libLLVM.so.22.1" { print $NF; exit }')"
+          fi
+          if [[ ! -e "$llvm_library" ]]; then
+            echo "Could not locate libLLVM.so.22.1 on the build runner" >&2
+            exit 1
+          fi
+          cp -L --remove-destination "$llvm_library" "$package/toolchain/llvm-22/lib/"
           echo "LLVM directory size after copy:"
           du -sh "$package/toolchain/llvm-22"
 
