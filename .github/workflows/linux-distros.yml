@@ -29,13 +29,13 @@ jobs:
         include:
           - name: Ubuntu 24.04 (Noble)
             image: ubuntu:24.04
-            setup: "apt-get update && apt-get install -y --no-install-recommends unzip ca-certificates build-essential libtinfo6 libz3-4 libxml2 libbsd0"
+            setup: "apt-get update && apt-get install -y --no-install-recommends unzip ca-certificates build-essential libtinfo6 libxml2 libbsd0"
           - name: Fedora (Latest)
             image: fedora:latest
-            setup: "dnf install -y unzip ncurses-libs z3 libxml2 libbsd @development-tools"
+            setup: "dnf install -y unzip ncurses-libs libxml2 libbsd @development-tools"
           - name: Arch Linux (Latest)
             image: archlinux:latest
-            setup: "pacman -Syu --noconfirm unzip ncurses z3 libxml2 libbsd base-devel"
+            setup: "pacman -Syu --noconfirm unzip ncurses libxml2 libbsd base-devel"
 
     steps:
       - name: Checkout repository (for test examples)

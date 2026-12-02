@@ -14,7 +14,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential cmake ninja-build ca-certificates gnupg wget lsb-release zip unzip libedit2
+            build-essential cmake ninja-build ca-certificates gnupg wget lsb-release zip unzip libedit2 libz3-4
           wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc
           echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-22 main" | sudo tee /etc/apt/sources.list.d/llvm-22.list
           sudo apt-get update
@@ -67,6 +67,12 @@ jobs:
             exit 1
           fi
           cp -L --remove-destination "$edit_library" "$package/toolchain/llvm-22/lib/"
+          z3_library="$(ldconfig -p | awk '$1 == "libz3.so.4" { print $NF; exit }')"
+          if [[ ! -e "$z3_library" ]]; then
+            echo "Could not locate libz3.so.4 on the build runner" >&2
+            exit 1
+          fi
+          cp -L --remove-destination "$z3_library" "$package/toolchain/llvm-22/lib/"
           echo "LLVM directory size after copy:"
           du -sh "$package/toolchain/llvm-22"
 
