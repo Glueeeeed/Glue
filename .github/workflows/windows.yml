@@ -18,17 +18,28 @@ jobs:
       - name: Install LLVM 22.1.8
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
           $version = "22.1.8"
-          $installer = Join-Path $env:RUNNER_TEMP "LLVM-$version-win64.exe"
-          $uri = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$version/LLVM-$version-win64.exe"
-          Invoke-WebRequest -Uri $uri -OutFile $installer
-          Start-Process -FilePath $installer -ArgumentList "/S" -Wait
-          if (-not (Test-Path "C:\Program Files\LLVM\lib\cmake\llvm\LLVMConfig.cmake")) {
-            throw "LLVM $version was not installed successfully"
+          $archive = Join-Path $env:RUNNER_TEMP "clang+llvm-$version-x86_64-pc-windows-msvc.tar.xz"
+          $extractDir = Join-Path $env:RUNNER_TEMP "llvm-extract"
+          $uri = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$version/clang%2Bllvm-$version-x86_64-pc-windows-msvc.tar.xz"
+          Invoke-WebRequest -Uri $uri -OutFile $archive
+          New-Item -ItemType Directory -Force -Path $extractDir | Out-Null
+          tar.exe -xf $archive -C $extractDir
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $config = Get-ChildItem -Path $extractDir -Filter "LLVMConfig.cmake" -File -Recurse | Select-Object -First 1
+          if (-not $config) {
+            throw "LLVM $version development archive does not contain LLVMConfig.cmake"
           }
+          $llvmRoot = $config.Directory.Parent.Parent.Parent.FullName
+          "LLVM_ROOT=$llvmRoot" >> $env:GITHUB_ENV
 
       - name: Configure
-        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_BUILD_TYPE=Release "-DLLVM_DIR=C:/Program Files/LLVM/lib/cmake/llvm"
+        shell: pwsh
+        run: |
+          $llvmDir = Join-Path $env:LLVM_ROOT "lib\cmake\llvm"
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_BUILD_TYPE=Release "-DLLVM_DIR=$llvmDir"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build
         run: cmake --build build --config Release --parallel
@@ -43,7 +54,7 @@ jobs:
       - name: Copy LLVM runtime into package
         shell: pwsh
         run: |
-          $llvmRoot = "C:\Program Files\LLVM"
+          $llvmRoot = $env:LLVM_ROOT
           $toolchain = Join-Path $env:RUNNER_TEMP "glue-windows-x86_64\toolchain\llvm-22"
           New-Item -ItemType Directory -Force -Path "$toolchain\bin", "$toolchain\lib" | Out-Null
           Copy-Item -Path "$llvmRoot\bin\*" -Destination "$toolchain\bin" -Recurse -Force
