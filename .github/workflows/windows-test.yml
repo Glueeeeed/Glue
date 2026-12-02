@@ -1,0 +1,82 @@
+name: Windows Package Test
+
+on:
+  workflow_run:
+    workflows: ["Windows CI"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: ID of a successful Windows CI run from a push
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  test-package:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push')
+    name: Test packaged Windows compiler
+    runs-on: windows-2022
+    steps:
+      - name: Validate source Windows CI run
+        id: validate
+        if: github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          if ($env:RUN_ID -notmatch '^\d+$') { throw "RUN_ID must be numeric" }
+          $run = gh api "repos/$env:REPOSITORY/actions/runs/$env:RUN_ID" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($run.event -ne "push" -or
+              $run.conclusion -ne "success" -or
+              $run.path -ne ".github/workflows/windows.yml" -or
+              $run.head_repository.full_name -ne $env:REPOSITORY) {
+            throw "RUN_ID must identify a successful push run of this repository's Windows CI workflow"
+          }
+          "head_sha=$($run.head_sha)" >> $env:GITHUB_OUTPUT
+
+      - name: Checkout repository (for test examples)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || steps.validate.outputs.head_sha || github.sha }}
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Download packaged ZIP artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: glue-windows-x86_64
+          path: artifact
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ github.event.workflow_run.id || inputs.run_id }}
+
+      - name: Run smoke tests on packaged compiler
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $testRoot = Join-Path $env:RUNNER_TEMP "windows-package-test"
+          $unpacked = Join-Path $testRoot "unpacked"
+          New-Item -ItemType Directory -Force -Path $unpacked | Out-Null
+          Expand-Archive -Path "artifact\glue-windows-x86_64.zip" -DestinationPath $unpacked -Force
+          $package = Join-Path $unpacked "glue-windows-x86_64"
+          $env:PATH = "$package\toolchain\llvm-22\bin;$env:PATH"
+          Remove-Item Env:GLUE_HOME -ErrorAction SilentlyContinue
+          Copy-Item Examples\hello.glue $testRoot
+          Set-Location $testRoot
+          & "$package\bin\glue.exe" --help
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$package\bin\glue.exe" hello.glue --output hello-aot
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\hello-aot.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

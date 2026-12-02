@@ -1,0 +1,85 @@
+name: Windows CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Build on Windows x86_64
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install LLVM 22.1.8
+        shell: pwsh
+        run: |
+          $version = "22.1.8"
+          $installer = Join-Path $env:RUNNER_TEMP "LLVM-$version-win64.exe"
+          $uri = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$version/LLVM-$version-win64.exe"
+          Invoke-WebRequest -Uri $uri -OutFile $installer
+          Start-Process -FilePath $installer -ArgumentList "/S" -Wait
+          if (-not (Test-Path "C:\Program Files\LLVM\lib\cmake\llvm\LLVMConfig.cmake")) {
+            throw "LLVM $version was not installed successfully"
+          }
+
+      - name: Configure
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_BUILD_TYPE=Release "-DLLVM_DIR=C:/Program Files/LLVM/lib/cmake/llvm"
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Install compiler package
+        shell: pwsh
+        run: |
+          $package = Join-Path $env:RUNNER_TEMP "glue-windows-x86_64"
+          cmake --install build --config Release --prefix $package
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Copy LLVM runtime into package
+        shell: pwsh
+        run: |
+          $llvmRoot = "C:\Program Files\LLVM"
+          $toolchain = Join-Path $env:RUNNER_TEMP "glue-windows-x86_64\toolchain\llvm-22"
+          New-Item -ItemType Directory -Force -Path "$toolchain\bin", "$toolchain\lib" | Out-Null
+          Copy-Item -Path "$llvmRoot\bin\*" -Destination "$toolchain\bin" -Recurse -Force
+          Copy-Item -Path "$llvmRoot\lib\clang" -Destination "$toolchain\lib" -Recurse -Force
+
+      - name: Create Windows ZIP package
+        shell: pwsh
+        run: |
+          $package = Join-Path $env:RUNNER_TEMP "glue-windows-x86_64"
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive -Path $package -DestinationPath "$env:GITHUB_WORKSPACE\dist\glue-windows-x86_64.zip" -CompressionLevel Fastest -Force
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Test packaged ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $testRoot = Join-Path $env:RUNNER_TEMP "windows-smoke"
+          $unpacked = Join-Path $testRoot "unpacked"
+          New-Item -ItemType Directory -Force -Path $unpacked | Out-Null
+          Expand-Archive -Path "dist\glue-windows-x86_64.zip" -DestinationPath $unpacked -Force
+          $package = Join-Path $unpacked "glue-windows-x86_64"
+          $env:PATH = "$package\toolchain\llvm-22\bin;$env:PATH"
+          Remove-Item Env:GLUE_HOME -ErrorAction SilentlyContinue
+          Copy-Item Examples\hello.glue $testRoot
+          Set-Location $testRoot
+          & "$package\bin\glue.exe" hello.glue --output hello-aot
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\hello-aot.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: glue-windows-x86_64
+          path: dist/glue-windows-x86_64.zip
+          if-no-files-found: error
