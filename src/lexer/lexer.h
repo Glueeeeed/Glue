@@ -1,5 +1,5 @@
-#ifndef GLUE_LEXER_H
-#define GLUE_LEXER_H
+#ifndef GLUE_COMPILER_LEXER_H
+#define GLUE_COMPILER_LEXER_H
 #include <string>
 #include <unordered_map>
 #include <vector>
