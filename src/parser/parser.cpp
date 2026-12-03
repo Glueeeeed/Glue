@@ -169,7 +169,7 @@ std::unique_ptr<ASTNode> Parser::parseLiteral() {
         consume(TokenType::LPAREN, "Syntax Error: expected '(' after 'nulo'");
         std::string reason;
         if (currentToken().type != TokenType::RPAREN) {
-            if (currentToken().type != TokenType::STRING) {
+            if (currentToken().type != TokenType::TOKEN_STRING) {
                 expect("Syntax Error: expected a string message or ')' after 'nulo('", currentToken().filePath,
                        currentToken().line, currentToken().column);
             }
@@ -213,7 +213,7 @@ std::unique_ptr<ASTNode> Parser::parseLiteral() {
         case TokenType::NUMBER:        return ast.makeNumber(token.value, token.line, token.column);
         case TokenType::NUMBER_DOUBLE: return ast.makeDouble(token.value, token.line, token.column);
         case TokenType::NUMBER_FLOAT:  return ast.makeFloat(token.value, token.line, token.column);
-        case TokenType::STRING:        return ast.makeString(token.value, token.line, token.column);
+        case TokenType::TOKEN_STRING:        return ast.makeString(token.value, token.line, token.column);
         case TokenType::BOOLEAN_TRUE:
         case TokenType::BOOLEAN_FALSE: return ast.makeBool(token.value, token.line, token.column);
         case TokenType::NULO: return ast.makeNulo(token.value, token.line, token.column);

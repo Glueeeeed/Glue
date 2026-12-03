@@ -47,7 +47,7 @@ std::string SemanticAnalyzer::nodeTypeToString(NodeType t) {
         case NodeType::NUMBER_SMALL: return "'small'";
         case NodeType::NUMBER_LONG: return "'long'";
         case NodeType::NUMBER_DOUBLE: return "'double'";
-        case NodeType::STRING: return "'string'";
+        case NodeType::TOKEN_STRING: return "'string'";
         case NodeType::NUMBER_FLOAT : return "'float'";
         case NodeType::NULO : return "'nulo'";
         case NodeType::BOOLEAN: return "'boolean'";
@@ -186,7 +186,7 @@ NodeType SemanticAnalyzer::inferType(const ASTNode* node) {
             SymbolInfo* functionInfo = visitFunctionCall(node);
 
             static const std::unordered_map<std::string_view, NodeType> builtins = {
-                {"shin", NodeType::STRING},{"toInt", NodeType::NUMBER}, {"random", NodeType::NUMBER},
+                {"shin", NodeType::TOKEN_STRING},{"toInt", NodeType::NUMBER}, {"random", NodeType::NUMBER},
                 {"toDouble", NodeType::NUMBER_DOUBLE},
                 {"toFloat", NodeType::NUMBER_FLOAT}
             };
@@ -217,7 +217,7 @@ NodeType SemanticAnalyzer::inferType(const ASTNode* node) {
                 }
             }
 
-            if (leftType == NodeType::STRING || rightType == NodeType::STRING) {
+            if (leftType == NodeType::TOKEN_STRING || rightType == NodeType::TOKEN_STRING) {
                 expect("Compile Error: Operator '" + node->value + "' is not supported for type 'string'", node->line, node->column);
             }
 
@@ -283,7 +283,7 @@ bool SemanticAnalyzer::isCompatible(const std::string& declaredType, NodeType va
     if (declaredType == "long" && (valueType == NodeType::NUMBER_LONG || valueType == NodeType::NULO)) return true;
     if (declaredType == "float" && (valueType == NodeType::NUMBER_FLOAT || valueType == NodeType::NULO)) return true;
     if (declaredType == "double" && (valueType == NodeType::NUMBER_DOUBLE || valueType == NodeType::NULO)) return true;
-    if (declaredType == "string" && (valueType == NodeType::STRING || valueType == NodeType::NULO)) return true;
+    if (declaredType == "string" && (valueType == NodeType::TOKEN_STRING || valueType == NodeType::NULO)) return true;
     if ((declaredType == "boolean" || declaredType == "bool") && valueType == NodeType::BOOLEAN) return true;
     return false;
 }
@@ -574,7 +574,7 @@ void SemanticAnalyzer::visitArrayDeclaration(const ASTNode* node) {
                               elem->type == NodeType::NUMBER_SMALL || elem->type == NodeType::NUMBER_LONG ||
                               elem->type == NodeType::NUMBER_FLOAT || elem->type == NodeType::NUMBER_DOUBLE );
 
-            if (elem->type != NodeType::STRING && elementType == "string") {
+            if (elem->type != NodeType::TOKEN_STRING && elementType == "string") {
                 expect("Compile Error: cannot assign " + nodeTypeToString(elemType) +
                    " to array element of type '" + elementType + "'", elem->line, elem->column);
             }

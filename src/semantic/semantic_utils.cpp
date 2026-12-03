@@ -20,7 +20,7 @@ NodeType SemanticAnalyzer::mapStringToNodeType(std::string_view typeStr) const {
         {"long", NodeType::NUMBER_LONG},
         {"float", NodeType::NUMBER_FLOAT},
         {"double", NodeType::NUMBER_DOUBLE},
-        {"string", NodeType::STRING},
+        {"string", NodeType::TOKEN_STRING},
         {"bond", NodeType::BOND},
         {"bool", NodeType::BOOLEAN},
         {"boolean", NodeType::BOOLEAN},

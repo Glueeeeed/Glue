@@ -23,7 +23,7 @@ enum class NodeType {
     BREAK_STATEMENT,
     CONTINUE_STATEMENT,
     IDENTIFIER,
-    STRING,
+    TOKEN_STRING,
     NUMBER,
     NUMBER_BYTE,
     NUMBER_SMALL,

@@ -274,7 +274,7 @@ std::vector<Token> lexer(const char* input) {
                 std::cerr << "Error: " << filePath << " at " << line << ":" << start_column
                           << ": unterminated string\n";
             }
-            tokens.push_back({TokenType::STRING, word, filePath, line, start_column});
+            tokens.push_back({TokenType::TOKEN_STRING, word, filePath, line, start_column});
             continue;
         }
 
