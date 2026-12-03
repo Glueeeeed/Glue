@@ -9,11 +9,12 @@
 #include <unordered_map>
 #include <vector>
 
+
+#include "../parser/parser.h"
 #include "FileResolver.h"
 #include "../ResourcePaths.h"
 #include "SourceUnit.h"
 #include "../codegen/codegen.h"
-#include "../parser/parser.h"
 
 
 inline std::string normalizePath(const std::string& rawPath) {

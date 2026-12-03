@@ -8,6 +8,7 @@
 #include "../AST/ast.h"
 #include "../codegen/codegen.h"
 #include "../semantic/semantic.h"
+#include <memory>
 
 class ParseError : public std::runtime_error {
 public:
