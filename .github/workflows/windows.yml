@@ -12,7 +12,7 @@ jobs:
   windows:
     name: Build on Windows x86_64
     runs-on: windows-2022
-    timeout-minutes: 45
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -23,8 +23,31 @@ jobs:
           path: ${{ runner.temp }}/clang+llvm-22.1.8-x86_64-pc-windows-msvc.tar.xz
           key: llvm-win-x64-22.1.8
 
-      - name: Install LLVM 22.1.8
+      - name: Download LLVM 22.1.8
         shell: pwsh
+        timeout-minutes: 10
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = "22.1.8"
+          $archive = Join-Path $env:RUNNER_TEMP "clang+llvm-$version-x86_64-pc-windows-msvc.tar.xz"
+
+          if (-not (Test-Path $archive)) {
+            $uri = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$version/clang%2Bllvm-$version-x86_64-pc-windows-msvc.tar.xz"
+            $archiveName = Split-Path -Leaf $archive
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
+            Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Downloading LLVM $version..."
+
+            aria2c.exe --continue=true --max-connection-per-server=16 --split=16 --min-split-size=4M --max-tries=5 --retry-wait=5 --connect-timeout=30 --file-allocation=none "--dir=$env:RUNNER_TEMP" "--out=$archiveName" $uri
+            if ($LASTEXITCODE -ne 0) { throw "aria2 failed to download LLVM $version (exit code $LASTEXITCODE)" }
+
+            Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Download finished in $($sw.Elapsed.TotalSeconds.ToString('N1'))s"
+          } else {
+            Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Archive already present at $archive"
+          }
+
+      - name: Extract LLVM 22.1.8
+        shell: pwsh
+        timeout-minutes: 15
         run: |
           $ErrorActionPreference = "Stop"
           $version = "22.1.8"
@@ -32,15 +55,30 @@ jobs:
           $extractDir = Join-Path $env:RUNNER_TEMP "llvm-extract"
 
           if (-not (Test-Path $archive)) {
-            $uri = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$version/clang%2Bllvm-$version-x86_64-pc-windows-msvc.tar.xz"
-            $archiveName = Split-Path -Leaf $archive
-            aria2c.exe --continue=true --max-connection-per-server=16 --split=16 --min-split-size=4M --max-tries=5 --retry-wait=5 --connect-timeout=30 --file-allocation=none "--dir=$env:RUNNER_TEMP" "--out=$archiveName" $uri
-            if ($LASTEXITCODE -ne 0) { throw "aria2 failed to download LLVM $version (exit code $LASTEXITCODE)" }
+            throw "Archive not found: $archive"
           }
 
           New-Item -ItemType Directory -Force -Path $extractDir | Out-Null
-          tar.exe -xf $archive -C $extractDir
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $sevenZip = "C:\Program Files\7-Zip\7z.exe"
+          $sw = [System.Diagnostics.Stopwatch]::StartNew()
+          Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Extracting LLVM $version..."
+
+          if (Test-Path $sevenZip) {
+            & $sevenZip x -y "-o$env:RUNNER_TEMP" $archive
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+            $tarArchive = [System.IO.Path]::ChangeExtension($archive, $null)
+            & $sevenZip x -y "-o$extractDir" $tarArchive
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+            Remove-Item $tarArchive -Force -ErrorAction SilentlyContinue
+          } else {
+            Write-Host "7z.exe not found at $sevenZip, falling back to tar.exe"
+            tar.exe -xf $archive -C $extractDir
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+          Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Extraction finished in $($sw.Elapsed.TotalSeconds.ToString('N1'))s"
 
           $topDir = Get-ChildItem -Path $extractDir -Directory | Select-Object -First 1
           if (-not $topDir -or -not (Test-Path (Join-Path $topDir.FullName "lib\cmake\llvm\LLVMConfig.cmake"))) {
@@ -57,7 +95,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build
-        run: cmake --build build --config Release --parallel
+        shell: pwsh
+        run: |
+          cmake --build build --config Release --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Install compiler package
         shell: pwsh
