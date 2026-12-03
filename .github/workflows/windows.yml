@@ -12,8 +12,16 @@ jobs:
   windows:
     name: Build on Windows x86_64
     runs-on: windows-2022
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+
+      - name: Cache LLVM 22.1.8 archive
+        id: cache-llvm
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/clang+llvm-22.1.8-x86_64-pc-windows-msvc.tar.xz
+          key: llvm-win-x64-22.1.8
 
       - name: Install LLVM 22.1.8
         shell: pwsh
@@ -22,17 +30,23 @@ jobs:
           $version = "22.1.8"
           $archive = Join-Path $env:RUNNER_TEMP "clang+llvm-$version-x86_64-pc-windows-msvc.tar.xz"
           $extractDir = Join-Path $env:RUNNER_TEMP "llvm-extract"
-          $uri = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$version/clang%2Bllvm-$version-x86_64-pc-windows-msvc.tar.xz"
-          Invoke-WebRequest -Uri $uri -OutFile $archive
+
+          if (-not (Test-Path $archive)) {
+            $uri = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$version/clang%2Bllvm-$version-x86_64-pc-windows-msvc.tar.xz"
+            curl.exe -fSL --retry 3 --retry-delay 5 -o $archive $uri
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
           New-Item -ItemType Directory -Force -Path $extractDir | Out-Null
           tar.exe -xf $archive -C $extractDir
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $config = Get-ChildItem -Path $extractDir -Filter "LLVMConfig.cmake" -File -Recurse | Select-Object -First 1
-          if (-not $config) {
-            throw "LLVM $version development archive does not contain LLVMConfig.cmake"
+
+          $topDir = Get-ChildItem -Path $extractDir -Directory | Select-Object -First 1
+          if (-not $topDir -or -not (Test-Path (Join-Path $topDir.FullName "lib\cmake\llvm\LLVMConfig.cmake"))) {
+            throw "LLVM $version development archive does not contain lib\cmake\llvm\LLVMConfig.cmake"
           }
-          $llvmRoot = $config.Directory.Parent.Parent.Parent.FullName
-          "LLVM_ROOT=$llvmRoot" >> $env:GITHUB_ENV
+
+          "LLVM_ROOT=$($topDir.FullName)" >> $env:GITHUB_ENV
 
       - name: Configure
         shell: pwsh
