@@ -4,8 +4,20 @@ Welcome to **Glue** a minimalist, statically typed procedural programming langua
 
 This guide walks you through installing dependencies, building the Glue compiler from source, and compiling your first program on **Linux**, **macOS**, and **Windows**.
 
+## Download Precompiled Binaries
 
-## System Requirements
+The precompiled release archive bundles the standalone Glue compiler executable along with all core compiler dependencies required out of the box.
+
+[Download Glue Compiler (v0.0.2)](https://github.com/Glueeeeed/Glue/releases/tag/v0.0.2)
+
+::: info Runtime & Linker Prerequisites
+Although the compiler archive is self-contained, generating and linking native executables for your host platform requires standard system development libraries to be installed:
+- **Windows:** Ensure the **C++ build tools / standard C++ runtime and development libraries** are installed (e.g., via *Visual Studio Build Tools* with the "Desktop development with C++" workload, or a MinGW/Dev-C++ toolchain).
+- **Linux:** Ensure **GCC** and the standard C library development headers (**`glibc`** / `libc6-dev`) are available on your system so the linker can resolve system symbols and startup routines.
+:::
+
+
+## System Requirements To Build From Sources
 
 To build the Glue compiler, ensure you have the following installed on your machine:
 - **C++ Compiler**: Supporting `C++20` standard (GCC 11+, Clang 13+, or MSVC 2019/2022)
