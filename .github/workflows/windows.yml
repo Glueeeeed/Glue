@@ -59,23 +59,23 @@ jobs:
           }
 
           New-Item -ItemType Directory -Force -Path $extractDir | Out-Null
-          $sevenZip = "C:\Program Files\7-Zip\7z.exe"
           $sw = [System.Diagnostics.Stopwatch]::StartNew()
           Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Extracting LLVM $version..."
 
+          $sevenZip = "C:\Program Files\7-Zip\7z.exe"
           if (Test-Path $sevenZip) {
-            & $sevenZip x -y "-o$env:RUNNER_TEMP" $archive
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $tarArchive = Join-Path $extractDir "clang+llvm-$version-x86_64-pc-windows-msvc.tar"
+            & $sevenZip x -y -mmt=on "-o$extractDir" $archive
+            if ($LASTEXITCODE -ne 0) { throw "7-Zip failed to decompress LLVM $version archive (exit code $LASTEXITCODE)" }
+            if (-not (Test-Path $tarArchive)) { throw "7-Zip did not create the expected intermediate archive: $tarArchive" }
 
-            $tarArchive = [System.IO.Path]::ChangeExtension($archive, $null)
-            & $sevenZip x -y "-o$extractDir" $tarArchive
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-            Remove-Item $tarArchive -Force -ErrorAction SilentlyContinue
+            & $sevenZip x -y -mmt=on "-o$extractDir" $tarArchive
+            if ($LASTEXITCODE -ne 0) { throw "7-Zip failed to extract LLVM $version files (exit code $LASTEXITCODE)" }
+            Remove-Item $tarArchive -Force
           } else {
-            Write-Host "7z.exe not found at $sevenZip, falling back to tar.exe"
+            Write-Host "7-Zip not found at $sevenZip; falling back to tar.exe"
             tar.exe -xf $archive -C $extractDir
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if ($LASTEXITCODE -ne 0) { throw "tar.exe failed to extract LLVM $version (exit code $LASTEXITCODE)" }
           }
 
           Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Extraction finished in $($sw.Elapsed.TotalSeconds.ToString('N1'))s"
