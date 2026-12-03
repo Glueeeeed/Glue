@@ -53,7 +53,7 @@ jobs:
         with:
           arch: x64
 
-      - name: Download packaged ZIP artifact
+      - name: Download packaged tar.xz artifact
         uses: actions/download-artifact@v4
         with:
           name: glue-windows-x86_64
@@ -68,7 +68,11 @@ jobs:
           $testRoot = Join-Path $env:RUNNER_TEMP "windows-package-test"
           $unpacked = Join-Path $testRoot "unpacked"
           New-Item -ItemType Directory -Force -Path $unpacked | Out-Null
-          Expand-Archive -Path "artifact\glue-windows-x86_64.zip" -DestinationPath $unpacked -Force
+          $sevenZip = "C:\Program Files\7-Zip\7z.exe"
+          & $sevenZip x -y "-o$unpacked" "artifact\glue-windows-x86_64.tar.xz"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          tar.exe -xf (Join-Path $unpacked "glue-windows-x86_64.tar") -C $unpacked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $package = Join-Path $unpacked "glue-windows-x86_64"
           $env:PATH = "$package\toolchain\llvm-22\bin;$env:PATH"
           Remove-Item Env:GLUE_HOME -ErrorAction SilentlyContinue

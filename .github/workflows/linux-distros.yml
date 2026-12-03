@@ -29,13 +29,13 @@ jobs:
         include:
           - name: Ubuntu 24.04 (Noble)
             image: ubuntu:24.04
-            setup: "apt-get update && apt-get install -y --no-install-recommends unzip ca-certificates build-essential libtinfo6 libbsd0"
+            setup: "apt-get update && apt-get install -y --no-install-recommends xz-utils ca-certificates build-essential libtinfo6 libbsd0"
           - name: Fedora (Latest)
             image: fedora:latest
-            setup: "dnf install -y unzip ncurses-libs libbsd @development-tools"
+            setup: "dnf install -y xz ncurses-libs libbsd @development-tools"
           - name: Arch Linux (Latest)
             image: archlinux:latest
-            setup: "pacman -Syu --noconfirm unzip ncurses libbsd base-devel"
+            setup: "pacman -Syu --noconfirm xz ncurses libbsd base-devel"
 
     steps:
       - name: Checkout repository (for test examples)
@@ -57,7 +57,7 @@ jobs:
              .path == ".github/workflows/linux.yml" and
              .head_repository.full_name == $repository' >/dev/null
 
-      - name: Download packaged ZIP artifact
+      - name: Download packaged tar.xz artifact
         uses: actions/download-artifact@v4
         with:
           name: glue-linux-x86_64
@@ -75,7 +75,7 @@ jobs:
             '"${{ matrix.setup }}"'
 
             mkdir -p /tmp/unpacked /tmp/smoke
-            unzip -q /work/artifact/glue-linux-x86_64.zip -d /tmp/unpacked
+            tar -xJf /work/artifact/glue-linux-x86_64.tar.xz -C /tmp/unpacked
             package="/tmp/unpacked/glue-linux-x86_64"
 
             export PATH="$package/toolchain/llvm-22/bin:$PATH"

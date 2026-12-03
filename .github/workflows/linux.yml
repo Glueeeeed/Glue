@@ -14,7 +14,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential cmake ninja-build ca-certificates gnupg wget lsb-release zip unzip libedit2 libz3-4 libxml2
+            build-essential cmake ninja-build ca-certificates gnupg wget lsb-release xz-utils libedit2 libz3-4 libxml2
           wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc
           echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-22 main" | sudo tee /etc/apt/sources.list.d/llvm-22.list
           sudo apt-get update
@@ -91,21 +91,21 @@ jobs:
           echo "LLVM directory size after copy:"
           du -sh "$package/toolchain/llvm-22"
 
-      - name: Create Linux ZIP package
+      - name: Create Linux tar.xz package
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p dist
-          echo "Creating ZIP from $RUNNER_TEMP/glue-linux-x86_64"
-          (cd "$RUNNER_TEMP" && zip -r -1 -y "$GITHUB_WORKSPACE/dist/glue-linux-x86_64.zip" glue-linux-x86_64)
-          ls -lh dist/glue-linux-x86_64.zip
+          echo "Creating tar.xz from $RUNNER_TEMP/glue-linux-x86_64"
+          (cd "$RUNNER_TEMP" && XZ_OPT='-T0 -6' tar -cJf "$GITHUB_WORKSPACE/dist/glue-linux-x86_64.tar.xz" glue-linux-x86_64)
+          ls -lh dist/glue-linux-x86_64.tar.xz
 
-      - name: Test packaged ZIP
+      - name: Test packaged tar.xz
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/unpacked" "$RUNNER_TEMP/smoke"
-          unzip -q dist/glue-linux-x86_64.zip -d "$RUNNER_TEMP/unpacked"
+          tar -xJf dist/glue-linux-x86_64.tar.xz -C "$RUNNER_TEMP/unpacked"
           package="$RUNNER_TEMP/unpacked/glue-linux-x86_64"
 
           export PATH="$package/toolchain/llvm-22/bin:$PATH"
@@ -120,4 +120,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: glue-linux-x86_64
-          path: dist/glue-linux-x86_64.zip
+          path: dist/glue-linux-x86_64.tar.xz
