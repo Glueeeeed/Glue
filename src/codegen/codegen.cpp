@@ -912,7 +912,7 @@ llvm::Value *CodeGenerator::visitExpression(const ASTNode *node) {
             return llvm::ConstantFP::get(context, llvm::APFloat(std::stod(node->value)));
         case NodeType::NUMBER_FLOAT:
             return llvm::ConstantFP::get(context, llvm::APFloat(std::stof(node->value)));
-        case NodeType::STRING:
+        case NodeType::TOKEN_STRING:
             return builder.CreateGlobalString(node->value);
         case NodeType::IDENTIFIER: {
             namedValuesStruct *var = lookupNamedValue(node->value);

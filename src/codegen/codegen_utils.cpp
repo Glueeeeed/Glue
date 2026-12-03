@@ -135,7 +135,7 @@ NodeType CodeGenerator::getNodeType(const std::string &typeName) {
     if (typeName == "float") return NodeType::NUMBER_FLOAT;
     if (typeName == "double") return NodeType::NUMBER_DOUBLE;
     if (typeName == "bool" || typeName == "boolean") return NodeType::BOOLEAN;
-    if (typeName == "string") return NodeType::STRING;
+    if (typeName == "string") return NodeType::TOKEN_STRING;
     return NodeType::BOND;
 }
 

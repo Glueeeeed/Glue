@@ -6,7 +6,7 @@ void AST::startProgramTree() {
 }
 
 std::unique_ptr<ASTNode> AST::makeString(const std::string& value, int line, int column) {
-    return std::make_unique<ASTNode>(NodeType::STRING, value, false, false, false, false, line, column);
+    return std::make_unique<ASTNode>(NodeType::TOKEN_STRING, value, false, false, false, false, line, column);
 }
 
 std::unique_ptr<ASTNode> AST::makeByte(const std::string& value1, int line, int column) {
@@ -174,7 +174,7 @@ void AST::printAST(const ASTNode* node, int indent) const {
         case NodeType::RETURN_STATEMENT: std::cout << "RETURN_STATEMENT"; break;
         case NodeType::IDENTIFIER: std::cout << "IDENTIFIER"; break;
         case NodeType::DECLARATION: std::cout << "DECLARATION"; break;
-        case NodeType::STRING: std::cout << "STRING"; break;
+        case NodeType::TOKEN_STRING: std::cout << "STRING"; break;
         case NodeType::TYPE: std::cout << "TYPE"; break;
         case NodeType::NUMBER: std::cout << "NUMBER"; break;
         case NodeType::BOOLEAN: std::cout << "BOOLEAN"; break;
