@@ -8,7 +8,7 @@ export default defineConfig({
 
   themeConfig: {
     nav: [
-      { text: 'Home', link: '/glue' },
+      { text: 'Home', link: '/' },
       { text: 'Guide', link: '/guide/getting-started' },
       { text: 'Architecture', link: '/internals/compiler-architecture' },
       { text: 'Examples', link: '/examples/code-samples' }
