@@ -50,6 +50,10 @@ jobs:
           Expand-Archive -LiteralPath $archive -DestinationPath $extractDir -Force
 
           $llvmConfig = Get-ChildItem -Path $extractDir -Filter "LLVMConfig.cmake" -File -Recurse | Select-Object -First 1
+          if (-not $llvmConfig) {
+            $extractedEntries = Get-ChildItem -Path $extractDir -Force | Select-Object -ExpandProperty Name
+            throw "Modified LLVM archive is missing lib\cmake\llvm\LLVMConfig.cmake required to build Glue. The archive must contain the LLVM development package, not only clang binaries. Extracted top-level entries: $($extractedEntries -join ', ')"
+          }
 
           $llvmRoot = [System.IO.Path]::GetFullPath((Join-Path $llvmConfig.DirectoryName "..\..\.."))
           if (-not (Test-Path (Join-Path $llvmRoot "bin\clang.exe"))) { throw "LLVM archive is missing bin\clang.exe under $llvmRoot" }
