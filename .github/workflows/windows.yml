@@ -50,7 +50,6 @@ jobs:
           Expand-Archive -LiteralPath $archive -DestinationPath $extractDir -Force
 
           $llvmConfig = Get-ChildItem -Path $extractDir -Filter "LLVMConfig.cmake" -File -Recurse | Select-Object -First 1
-          if (-not $llvmConfig) { throw "LLVM archive does not contain lib\cmake\llvm\LLVMConfig.cmake" }
 
           $llvmRoot = [System.IO.Path]::GetFullPath((Join-Path $llvmConfig.DirectoryName "..\..\.."))
           if (-not (Test-Path (Join-Path $llvmRoot "bin\clang.exe"))) { throw "LLVM archive is missing bin\clang.exe under $llvmRoot" }
