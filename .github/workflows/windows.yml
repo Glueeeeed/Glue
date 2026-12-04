@@ -16,42 +16,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Cache LLVM 22.1.8 archive
-        id: cache-llvm
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/clang+llvm-22.1.8-x86_64-pc-windows-msvc.tar.xz
-          key: llvm-win-x64-22.1.8
-
-      - name: Download LLVM 22.1.8
+      - name: Download custom LLVM 22
         shell: pwsh
         timeout-minutes: 10
         run: |
           $ErrorActionPreference = "Stop"
-          $version = "22.1.8"
-          $archive = Join-Path $env:RUNNER_TEMP "clang+llvm-$version-x86_64-pc-windows-msvc.tar.xz"
+          $archive = Join-Path $env:RUNNER_TEMP "llvm-22.zip"
+          $uri = "https://drive.usercontent.google.com/download?id=1i76ucfG5oTHmGnr3wsowoPtMGoZn3e28&export=download&confirm=t"
+          $sw = [System.Diagnostics.Stopwatch]::StartNew()
+          Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Downloading modified LLVM from Google Drive..."
 
-          if (-not (Test-Path $archive)) {
-            $uri = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$version/clang%2Bllvm-$version-x86_64-pc-windows-msvc.tar.xz"
-            $archiveName = Split-Path -Leaf $archive
-            $sw = [System.Diagnostics.Stopwatch]::StartNew()
-            Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Downloading LLVM $version..."
+          curl.exe --fail --location --retry 5 --retry-delay 5 --connect-timeout 30 --silent --show-error --output $archive $uri
+          if ($LASTEXITCODE -ne 0) { throw "Failed to download modified LLVM (curl exit code $LASTEXITCODE)" }
+          if (-not (Test-Path $archive) -or (Get-Item $archive).Length -eq 0) { throw "Downloaded LLVM archive is missing or empty: $archive" }
 
-            aria2c.exe --continue=true --max-connection-per-server=16 --split=16 --min-split-size=4M --max-tries=5 --retry-wait=5 --connect-timeout=30 --file-allocation=none "--dir=$env:RUNNER_TEMP" "--out=$archiveName" $uri
-            if ($LASTEXITCODE -ne 0) { throw "aria2 failed to download LLVM $version (exit code $LASTEXITCODE)" }
+          Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Download finished in $($sw.Elapsed.TotalSeconds.ToString('N1'))s"
 
-            Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Download finished in $($sw.Elapsed.TotalSeconds.ToString('N1'))s"
-          } else {
-            Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Archive already present at $archive"
-          }
-
-      - name: Extract LLVM 22.1.8
+      - name: Extract modified LLVM 22
         shell: pwsh
         timeout-minutes: 15
         run: |
           $ErrorActionPreference = "Stop"
-          $version = "22.1.8"
-          $archive = Join-Path $env:RUNNER_TEMP "clang+llvm-$version-x86_64-pc-windows-msvc.tar.xz"
+          $archive = Join-Path $env:RUNNER_TEMP "llvm-22.zip"
           $extractDir = Join-Path $env:RUNNER_TEMP "llvm-extract"
 
           if (-not (Test-Path $archive)) {
@@ -60,32 +46,18 @@ jobs:
 
           New-Item -ItemType Directory -Force -Path $extractDir | Out-Null
           $sw = [System.Diagnostics.Stopwatch]::StartNew()
-          Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Extracting LLVM $version..."
+          Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Extracting modified LLVM..."
+          Expand-Archive -LiteralPath $archive -DestinationPath $extractDir -Force
 
-          $sevenZip = "C:\Program Files\7-Zip\7z.exe"
-          if (Test-Path $sevenZip) {
-            $tarArchive = Join-Path $extractDir "clang+llvm-$version-x86_64-pc-windows-msvc.tar"
-            & $sevenZip x -y -mmt=on "-o$extractDir" $archive
-            if ($LASTEXITCODE -ne 0) { throw "7-Zip failed to decompress LLVM $version archive (exit code $LASTEXITCODE)" }
-            if (-not (Test-Path $tarArchive)) { throw "7-Zip did not create the expected intermediate archive: $tarArchive" }
+          $llvmConfig = Get-ChildItem -Path $extractDir -Filter "LLVMConfig.cmake" -File -Recurse | Select-Object -First 1
+          if (-not $llvmConfig) { throw "LLVM archive does not contain lib\cmake\llvm\LLVMConfig.cmake" }
 
-            & $sevenZip x -y -mmt=on "-o$extractDir" $tarArchive
-            if ($LASTEXITCODE -ne 0) { throw "7-Zip failed to extract LLVM $version files (exit code $LASTEXITCODE)" }
-            Remove-Item $tarArchive -Force
-          } else {
-            Write-Host "7-Zip not found at $sevenZip; falling back to tar.exe"
-            tar.exe -xf $archive -C $extractDir
-            if ($LASTEXITCODE -ne 0) { throw "tar.exe failed to extract LLVM $version (exit code $LASTEXITCODE)" }
-          }
+          $llvmRoot = [System.IO.Path]::GetFullPath((Join-Path $llvmConfig.DirectoryName "..\..\.."))
+          if (-not (Test-Path (Join-Path $llvmRoot "bin\clang.exe"))) { throw "LLVM archive is missing bin\clang.exe under $llvmRoot" }
+          if (-not (Test-Path (Join-Path $llvmRoot "lib\clang"))) { throw "LLVM archive is missing lib\clang under $llvmRoot" }
 
           Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Extraction finished in $($sw.Elapsed.TotalSeconds.ToString('N1'))s"
-
-          $topDir = Get-ChildItem -Path $extractDir -Directory | Select-Object -First 1
-          if (-not $topDir -or -not (Test-Path (Join-Path $topDir.FullName "lib\cmake\llvm\LLVMConfig.cmake"))) {
-            throw "LLVM $version development archive does not contain lib\cmake\llvm\LLVMConfig.cmake"
-          }
-
-          "LLVM_ROOT=$($topDir.FullName)" >> $env:GITHUB_ENV
+          "LLVM_ROOT=$llvmRoot" >> $env:GITHUB_ENV
 
       - name: Configure
         shell: pwsh
