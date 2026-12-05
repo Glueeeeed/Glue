@@ -3,7 +3,7 @@
 #include <stdlib.h>
 
 void glue_abortar(const char* msg) {
-    fprintf(stderr, "Atención: %s\n", (msg && msg[0] != '\0') ? msg : "Unknown error");
+    fprintf(stderr, "Atencion: %s\n", (msg && msg[0] != '\0') ? msg : "Unknown error");
     fflush(stderr);
     exit(1);
 }

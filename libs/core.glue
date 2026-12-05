@@ -53,9 +53,9 @@ func boolean isNumeric(string value) {
 
 
 // Parse to Int 
-func int toInt(string value) {
+func int? toInt(string value) {
     if (!isNumeric(value)) {
-        abortar("Cannot parse: invalid number");
+         return nulo("Cannot parse: invalid number");
     }
 
     return glue_string_to_int(value);
@@ -70,9 +70,9 @@ func int toInt(float value) {
 }
 
 // Parse to Double
-func double toDouble(string value) {
+func double? toDouble(string value) {
     if (!isNumeric(value)) {
-        abortar("Cannot parse: invalid number");
+         return nulo("Cannot parse: invalid number");
     }
 
     return glue_string_to_double(value);
@@ -83,9 +83,9 @@ func double toDouble(int value) {
 }
 
 // Parse to Float
-func float toFloat(string value) {
+func float? toFloat(string value) {
     if (!isNumeric(value)) {
-        abortar("Cannot parse: invalid number");
+        return nulo("Cannot parse: invalid number");
     }
 
     return glue_string_to_float(value);

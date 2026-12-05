@@ -21,19 +21,6 @@ func double round(double value, int n) {
     return glue_round(value * factor) / factor;
 }
 
-func float round(float value){
-    return glue_round(value);
-}
-
-func float round(float value, int n) {
-    if (n <= 0) {
-        return glue_round(value);
-    }
-    float factor = pow(10.0, n);
-    return glue_round(value * factor) / factor;
-}
-
-
 func double pow(double n, int x){
     if (x == 0){
         if (n == 0){
