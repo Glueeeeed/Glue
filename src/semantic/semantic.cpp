@@ -155,7 +155,6 @@ void SemanticAnalyzer::visitDeclaration(const ASTNode* node) {
             warn("Possible loss of precision: implicit narrowing from " + nodeTypeToString(valueType) + " to " + varTypeFormatted + " for variable '" +
     varName + "'", valNode->line, valNode->column);
         } else {
-            std::cout << static_cast<int>(valueType) << std::endl;
             expect("Compile Error: type mismatch; cannot assign " + nodeTypeToString(valueType) + " to variable '" + varName + "' of type " +
     varTypeFormatted, valNode->line, valNode->column);
         }

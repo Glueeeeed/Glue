@@ -170,6 +170,100 @@ const char* glue_get_reason_string(const GlueNullableString *value) {
     return value->reason;
 }
 
+bool glue_is_nulo_long(const GlueNullableLong *value) {
+    if (!value->has_value) {
+        return true;
+    } 
+
+    return false;
+}
+
+bool glue_is_nulo_int(const GlueNullableInt *value) {
+    if (!value->has_value) {
+        return true;
+    } 
+
+    return false;
+}
+
+bool glue_is_nulo_small(const GlueNullableSmall *value) {
+    if (!value->has_value) {
+        return true;
+    } 
+
+    return false;
+}
+
+
+bool glue_is_nulo_byte(const GlueNullableByte *value) {
+    if (!value->has_value) {
+        return true;
+    } 
+
+    return false;
+}
+
+
+
+bool glue_is_nulo_double(const GlueNullableDouble *value) {
+    if (!value->has_value) {
+        return true;
+    } 
+
+    return false;
+}
+
+
+bool glue_is_nulo_float(const GlueNullableFloat *value) {
+    if (!value->has_value) {
+        return true;
+    } 
+
+    return false;
+}
+
+
+
+bool glue_is_nulo_string(const GlueNullableString *value) {
+    if (!value->has_value) {
+        return true;
+    } 
+
+    return false;
+}
+
+int glue_no_nulo_int(const GlueNullableInt *value) {
+    return value->value;
+}
+
+int64_t glue_no_nulo_long(const GlueNullableLong *value) {
+    return value->value;
+}
+
+int16_t glue_no_nulo_small(const GlueNullableSmall *value) {
+    return value->value;
+}
+
+
+int8_t glue_no_nulo_byte(const GlueNullableByte *value) {
+    return value->value;
+}
+
+
+
+double glue_no_nulo_double(const GlueNullableDouble *value) {
+    return value->value;
+}
+
+
+float glue_no_nulo_float(const GlueNullableFloat *value) {
+    return value->value;
+}
+
+  const char * glue_no_nulo_string(const GlueNullableString *value) {
+    return value->value;
+}
+
 
 
 

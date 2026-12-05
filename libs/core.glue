@@ -29,6 +29,23 @@ externo func string glue_get_reason_byte(byte? value);
 externo func string glue_get_reason_double(double? value);
 externo func string glue_get_reason_float(float? value);
 externo func string glue_get_reason_string(string? value);
+externo func bool glue_is_nulo_long(long? value);
+externo func bool glue_is_nulo_int(int? value);
+externo func bool glue_is_nulo_small(small? value);
+externo func bool glue_is_nulo_byte(byte? value);
+externo func bool glue_is_nulo_double(double? value);
+externo func bool glue_is_nulo_float(float? value);
+externo func bool glue_is_nulo_string(string? value);
+externo func int glue_no_nulo_int(int? value);
+externo func long glue_no_nulo_long(long? value);
+externo func small glue_no_nulo_small(small? value);
+externo func byte glue_no_nulo_byte(byte? value);
+externo func double glue_no_nulo_double(double? value);
+externo func float glue_no_nulo_float(float? value);
+externo func string glue_no_nulo_string(string? value);
+
+
+
 
 
 /*g
@@ -102,7 +119,6 @@ func int random(int min, int max) {
 
 // Retrieves an error message from the nulo structure
 
-
 func string getReason(long? value) {
     return glue_get_reason_long(value);
 }
@@ -130,6 +146,112 @@ func string getReason(float? value) {
 func string getReason(string? value) {
     return glue_get_reason_string(value);
 }
+
+// Checks whether the value is a nulo
+
+func boolean isNulo(long? value) {
+    return glue_is_nulo_long(value);
+}
+
+func boolean isNulo(int? value) {
+    return glue_is_nulo_int(value);
+}
+
+func boolean isNulo(small? value) {
+    return glue_is_nulo_small(value);
+}
+
+func boolean isNulo(double? value) {
+    return glue_is_nulo_double(value);
+}
+
+func boolean isNulo(float? value) {
+    return glue_is_nulo_float(value);
+}
+
+func boolean isNulo(string? value) {
+    return glue_is_nulo_string(value);
+}
+
+func boolean isNulo(byte? value) {
+    return glue_is_nulo_byte(value);
+}
+
+
+
+// Parse nulo type to non-nulo type
+
+func long noNulo(long? value) {
+    if (isNulo(value)){
+        abortar("Cannot parse to non-nulo when value is nulo");
+    }
+
+    return glue_no_nulo_long(value);
+}
+
+func int noNulo(int? value) {
+    if (isNulo(value)){
+        abortar("Cannot parse to non-nulo when value is nulo");
+    }
+
+    return glue_no_nulo_int(value);
+}
+
+func small noNulo(small? value) {
+    if (isNulo(value)){
+        abortar("Cannot parse to non-nulo when value is nulo");
+    }
+
+    return glue_no_nulo_small(value);
+}
+
+
+func byte noNulo(byte? value) {
+    if (isNulo(value)){
+        abortar("Cannot parse to non-nulo when value is nulo");
+    }
+
+    return glue_no_nulo_byte(value);
+}
+
+
+
+func double noNulo(double? value) {
+    if (isNulo(value)){
+        abortar("Cannot parse to non-nulo when value is nulo");
+    }
+
+    return glue_no_nulo_double(value);
+}
+
+
+
+
+func float noNulo(float? value) {
+    if (isNulo(value)){
+        abortar("Cannot parse to non-nulo when value is nulo");
+    }
+
+    return glue_no_nulo_float(value);
+}
+
+
+
+
+func string noNulo(string? value) {
+    if (isNulo(value)){
+        abortar("Cannot parse to non-nulo when value is nulo");
+    }
+
+    return glue_no_nulo_string(value);
+}
+
+
+
+
+
+
+
 
 
 
