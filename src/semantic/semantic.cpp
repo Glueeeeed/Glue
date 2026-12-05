@@ -185,9 +185,7 @@ NodeType SemanticAnalyzer::inferType(const ASTNode* node) {
             SymbolInfo* functionInfo = visitFunctionCall(node);
 
             static const std::unordered_map<std::string_view, NodeType> builtins = {
-                {"shin", NodeType::TOKEN_STRING},{"toInt", NodeType::NUMBER}, {"random", NodeType::NUMBER},
-                {"toDouble", NodeType::NUMBER_DOUBLE},
-                {"toFloat", NodeType::NUMBER_FLOAT}
+                {"shin", NodeType::TOKEN_STRING}
             };
 
             if (auto it = builtins.find(node->value); it != builtins.end()) {

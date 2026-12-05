@@ -451,6 +451,11 @@ std::vector<ViableOverload> SemanticAnalyzer::findViableOverloads(const ASTNode*
                 break;
             }
 
+            if (expectedNullable && !argIsNullable && argNode->type == NodeType::IDENTIFIER) {
+                matches = false;
+                break;
+            }
+
             if (expectedNodeType == inferredType) {
                 continue;
             }
