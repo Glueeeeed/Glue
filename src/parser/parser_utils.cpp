@@ -8,11 +8,10 @@ std::vector<std::pair<std::string, std::string>> Parser::parse_args() {
     std::vector<std::pair<std::string, std::string>> params;
     if (currentToken().type != TokenType::RPAREN) {
         while (true) {
-            if (currentToken().type != TokenType::TYPE) {
+            if (!isTypeStart(currentToken())) {
                 expect("Syntax Error: expected parameter type", currentToken().filePath, currentToken().line, currentToken().column);
             }
-            std::string paramType = currentToken().value;
-            nextToken();
+            std::string paramType = parseTypeName();
 
             if (currentToken().type == TokenType::QUESTION) {
                 paramType += "?";
@@ -51,9 +50,8 @@ std::pair<std::string, std::string> Parser::parseFunctionHeader() {
     std::string returnType = "void";
     std::string funcName;
 
-    if (typeOrIdToken.type == TokenType::TYPE) {
-        returnType = typeOrIdToken.value;
-        nextToken();
+    if (isTypeStart(typeOrIdToken)) {
+        returnType = parseTypeName();
 
         if (currentToken().type == TokenType::QUESTION) {
             returnType += "?";
@@ -73,4 +71,32 @@ std::pair<std::string, std::string> Parser::parseFunctionHeader() {
     }
 
     return {returnType, funcName};
+}
+
+bool Parser::isTypeStart(const Token& token) const {
+    return token.type == TokenType::TYPE ||
+           (token.type == TokenType::IDENTIFIER && token.value == "Ptr");
+}
+
+std::string Parser::parseTypeName() {
+    Token typeToken = currentToken();
+    if (typeToken.type == TokenType::TYPE) {
+        nextToken();
+        return typeToken.value;
+    }
+
+    if (typeToken.type == TokenType::IDENTIFIER && typeToken.value == "Ptr") {
+        nextToken();
+        consume(TokenType::LESS, "Syntax Error: expected '<' after 'Ptr'");
+        if (!isTypeStart(currentToken())) {
+            expect("Syntax Error: expected an element type inside 'Ptr<...>'", currentToken().filePath,
+                   currentToken().line, currentToken().column);
+        }
+        const std::string elementType = parseTypeName();
+        consume(TokenType::GREATER, "Syntax Error: expected '>' after pointer element type");
+        return "Ptr<" + elementType + ">";
+    }
+
+    expect("Syntax Error: expected a type name", typeToken.filePath, typeToken.line, typeToken.column);
+    return {};
 }

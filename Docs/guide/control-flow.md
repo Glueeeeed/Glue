@@ -1,6 +1,6 @@
 # Control Flow & Conditions
 
-Glue provides standard control flow constructs: branching with `if` / `else` statements and iteration with `while` loops.
+**Glue** provides standard control flow constructs: branching with `if` / `else` statements and iteration with `while` loops.
 
 
 ## The `if` / `else` Statement
@@ -42,7 +42,7 @@ func int main() {
 
 ## Operators & Precedence
 
-Glue provides standard mathematical, relational, and boolean operators:
+**Glue** provides standard mathematical, relational, and boolean operators:
 
 - **Arithmetic**: `+`, `-`, `*`, `/`
 - **Comparison**: `==`, `!=`, `<`, `<=`, `>`, `>=`
@@ -61,6 +61,6 @@ Evaluation follows standard algebraic and boolean rules:
 ::: tip Automatic Type Promotion
 Glue automatically promotes mixed numerical operations so that the result always uses the wider (higher-priority) type.
 
-For the complete type promotion table and additional examples, see [Syntax, Types & Mutability Type Promotion](/guide/syntax-and-types#type-promotion).
+For the complete type promotion table and additional examples, see [Types & Mutability Type Promotion](/guide/syntax-and-types#type-promotion).
 :::
 

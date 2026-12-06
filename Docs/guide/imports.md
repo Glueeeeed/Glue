@@ -23,4 +23,4 @@ project/
 
 All Glue files you import must be placed directly in `libs`. Imports can also be used inside library files to include their dependencies. The compiler loads the imported files and their transitive imports as part of the compilation.
 
-For example, import the standard `core` library with `import core;`; this resolves to `libs/core.glue`. See [Core Library](/guide/core-library) for the functions it provides.
+For example, import the standard `core` library with `import core;`. This resolves to `libs/core.glue`. See [Core Library](/guide/core-library) for the functions it provides.

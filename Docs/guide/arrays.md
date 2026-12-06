@@ -6,7 +6,7 @@ Glue supports fixed-size, one-dimensional arrays. Declare an element type, the a
 int[3] scores = {10, 20, 30};
 ```
 
-The size must be a positive numeric literal. The initializer cannot contain more elements than the declared size; any remaining elements are initialized with their default value.
+The size must be a positive numeric literal. The initializer cannot contain more elements than the declared size.
 
 ## Reading and Updating Elements
 
@@ -24,9 +24,8 @@ func int main() {
 }
 ```
 
-Array indices must be numeric. Runtime bounds checks prevent accessing an index outside the array.
+Array indices must be numeric. Runtime bounds checks prevent accessing an index outside the array. For lower-level traversal through element addresses and pointer arithmetic, see [Pointers](/guide/pointers).
 
 :::info Limitations
-
 Arrays can be declared, indexed, and updated, but passing arrays to functions as arguments and returning arrays from functions are not supported yet.
 :::

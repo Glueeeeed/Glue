@@ -6,14 +6,15 @@ This guide walks you through installing dependencies, building the Glue compiler
 
 ## Download Precompiled Binaries
 
-The precompiled release archive bundles the standalone Glue compiler executable along with all core compiler dependencies required out of the box.
+The precompiled release archive bundles the standalone Glue compiler executable along with all core compiler dependencies required out of the box, including a bundled toolchain with **`clang`** for linking.
 
-[Download Glue Compiler (v0.0.2)](https://github.com/Glueeeeed/Glue/releases/tag/v0.0.2)
+[Download Glue Compiler (v0.0.3)](https://github.com/Glueeeeed/Glue/releases/tag/v0.0.3)
 
 ::: info Runtime & Linker Prerequisites
-Although the compiler archive is self-contained, generating and linking native executables for your host platform requires standard system development libraries to be installed:
-- **Windows:** Ensure the **C++ build tools / standard C++ runtime and development libraries** are installed (e.g., via *Visual Studio Build Tools* with the "Desktop development with C++" workload, or a MinGW/Dev-C++ toolchain).
-- **Linux:** Ensure **GCC** and the standard C library development headers (**`glibc`** / `libc6-dev`) are available on your system so the linker can resolve system symbols and startup routines.
+Linking native binaries requires **`clang`** from the toolchain included in the compiler package, along with standard system development libraries for your host platform:
+- **Bundled Toolchain:** Use **`clang`** provided inside the compiler package's toolchain to link compiled object files into final executables (rather than relying solely on an unconfigured external linker).
+- **Windows:** Ensure the **C++ build tools / standard C++ runtime and development libraries** are installed (e.g., via *Visual Studio Build Tools* with the "Desktop development with C++" workload, or a MinGW/Dev-C++ toolchain) so `clang` can link against Windows and C++ runtime libraries.
+- **Linux:** Ensure **GCC** and the standard C library development headers (**`glibc`** / `libc6-dev`) are available on your system so `clang` can resolve system symbols and startup routines.
 :::
 
 
@@ -143,13 +144,4 @@ Invoke the compiler by passing your source file:
 ```powershell [Windows]
 .\glue.exe main.glue
 ```
-
-:::
-
-::: info
-What happens under the hood?
-1. The lexer and parser generate and validate the Abstract Syntax Tree (AST).
-2. The semantic analyzer enforces types and mutability invariants.
-3. The LLVM code generator emits Intermediate Representation into `gir.ll` tailored for the host target.
-4. The compiler invokes `clang` to produce the native executable (`glue_program` or `glue_program.exe`) and runs it.
 :::

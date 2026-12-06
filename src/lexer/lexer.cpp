@@ -155,6 +155,13 @@ std::vector<Token> lexer(const char* input) {
             continue;
         }
 
+        if (c == '&') {
+            int start_column = column;
+            tokens.push_back({TokenType::AMPERSAND, "&", filePath, line, start_column});
+            i++; column++;
+            continue;
+        }
+
         if (c == '<') {
             int start_column = column;
             if (i + 1 < len && content[i + 1] == '=') {

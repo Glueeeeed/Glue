@@ -138,8 +138,10 @@ void Parser::parseStatement(ASTNode* parentBlock) {
         parseBlockStatement(parentBlock);
     } else if (token.type == TokenType::KEYWORD && token.value == "return") {
         parseReturnStatement(parentBlock, token);
-    } else if (token.type == TokenType::TYPE || (token.type == TokenType::KEYWORD && (token.value == "const" || token.value == "sticky"))) {
+    } else if (isTypeStart(token) || (token.type == TokenType::KEYWORD && (token.value == "const" || token.value == "sticky"))) {
         parseDeclarationStatement(parentBlock);
+    } else if (token.type == TokenType::MULTIPLY) {
+        parsePointerAssignmentStatement(parentBlock);
     } else if (token.type == TokenType::IDENTIFIER) {
         parseIdentifierStatement(parentBlock, token);
     } else if (token.type == TokenType::KEYWORD && token.value == "if") {
@@ -195,25 +197,12 @@ std::unique_ptr<ASTNode> Parser::parseLiteral() {
     }
 
 
-    if (token.type == TokenType::MINUS || token.type == TokenType::NOT || token.type == TokenType::PLUS) {
-        nextToken();
-        auto operand = parseLiteral();
-        if (token.type == TokenType::PLUS) return operand;
-
-        bool isMinus = (token.type == TokenType::MINUS);
-        auto dummy = isMinus ? ast.makeNumber("0", token.line, token.column)
-                             : ast.makeBool("false", token.line, token.column);
-
-        return isMinus ? ast.makeBinaryOp("-", std::move(dummy), std::move(operand), token.line, token.column)
-                       : ast.makeBinaryOp("==", std::move(operand), std::move(dummy), token.line, token.column);
-    }
-
     nextToken();
     switch (token.type) {
         case TokenType::NUMBER:        return ast.makeNumber(token.value, token.line, token.column);
         case TokenType::NUMBER_DOUBLE: return ast.makeDouble(token.value, token.line, token.column);
         case TokenType::NUMBER_FLOAT:  return ast.makeFloat(token.value, token.line, token.column);
-        case TokenType::TOKEN_STRING:        return ast.makeString(token.value, token.line, token.column);
+        case TokenType::TOKEN_STRING:  return ast.makeString(token.value, token.line, token.column);
         case TokenType::BOOLEAN_TRUE:
         case TokenType::BOOLEAN_FALSE: return ast.makeBool(token.value, token.line, token.column);
         case TokenType::NULO: return ast.makeNulo(token.value, token.line, token.column);
@@ -232,6 +221,30 @@ std::unique_ptr<ASTNode> Parser::parseLiteral() {
 error:
     expect("Syntax Error: expected a literal or identifier", token.filePath, token.line, token.column);
     return nullptr;
+}
+
+std::unique_ptr<ASTNode> Parser::parseUnary() {
+    Token token = currentToken();
+    if (token.type == TokenType::AMPERSAND || token.type == TokenType::MULTIPLY) {
+        nextToken();
+        auto operand = parseUnary();
+        return ast.makeUnaryOp(token.type == TokenType::AMPERSAND ? NodeType::ADDRESS_OF : NodeType::DEREFERENCE,
+                               std::move(operand), token.line, token.column);
+    }
+
+    if (token.type == TokenType::MINUS || token.type == TokenType::NOT || token.type == TokenType::PLUS) {
+        nextToken();
+        auto operand = parseUnary();
+        if (token.type == TokenType::PLUS) return operand;
+
+        bool isMinus = (token.type == TokenType::MINUS);
+        auto dummy = isMinus ? ast.makeNumber("0", token.line, token.column)
+                             : ast.makeBool("false", token.line, token.column);
+
+        return isMinus ? ast.makeBinaryOp("-", std::move(dummy), std::move(operand), token.line, token.column)
+                       : ast.makeBinaryOp("==", std::move(operand), std::move(dummy), token.line, token.column);
+    }
+    return parseLiteral();
 }
 
 
@@ -290,13 +303,13 @@ std::unique_ptr<ASTNode> Parser::parseComparison() {
 }
 
 std::unique_ptr<ASTNode> Parser::parseMultiplication() {
-    auto left = parseLiteral();
+    auto left = parseUnary();
 
     while (currentToken().type == TokenType::MULTIPLY || currentToken().type == TokenType::DIVISION || currentToken().type == TokenType::MOD) {
         Token opToken = currentToken();
         nextToken();
 
-        auto right = parseLiteral();
+        auto right = parseUnary();
         left = ast.makeBinaryOp(opToken.value, std::move(left), std::move(right), opToken.line, opToken.column);
     }
 
@@ -355,9 +368,7 @@ std::unique_ptr<ASTNode> Parser::parseDeclaration() {
         nextToken();
     }
     Token typeToken = currentToken();
-    std::string type = typeToken.value;
-
-    consume(TokenType::TYPE, "Syntax Error: expected a type name (e.g., int, string) in declaration");
+    std::string type = parseTypeName();
 
     switch (currentToken().type) {
         case TokenType::LBRACKET: {

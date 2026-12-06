@@ -32,6 +32,7 @@ public:
     void visitFunctionDeclaration(const ASTNode* node);
     SymbolInfo* visitFunctionCall(const ASTNode* node);
     NodeType inferType(const ASTNode* node);
+    std::string inferTypeName(const ASTNode* node);
     bool isCompatible(const std::string& declaredType, NodeType valueType);
     void declareSymbol(const ASTNode* node, bool isConst, bool stickyUsed, bool isSticky);
     void expect(std::string msg, int line = 0, int column = 0);

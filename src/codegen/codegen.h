@@ -58,6 +58,7 @@ class CodeGenerator {
     void visitAssignment(const ASTNode* node);
     void visitArrayDeclaration(const ASTNode* node);
     llvm::Value* visitArrayAccess(const ASTNode* node);
+    llvm::Value* visitArrayElementAddress(const ASTNode* node);
     void visitIfStatement(const ASTNode* node);
     void visitWhileStatement(const ASTNode* node);
     llvm::Value* visitFunction(const ASTNode* node);

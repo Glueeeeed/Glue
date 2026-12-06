@@ -4,6 +4,7 @@
 #include <memory>
 #include <vector>
 #include <string>
+#include <string_view>
 
 
 enum class NodeType {
@@ -39,12 +40,36 @@ enum class NodeType {
     BOND,
     BOOLEAN,
     TYPE,
-    BINARY_OPERATION
+    BINARY_OPERATION,
+    POINTER,
+    ADDRESS_OF,
+    DEREFERENCE
 };
+
+inline bool isPointerTypeName(std::string_view typeName) {
+    return typeName.size() >= 5 && typeName.substr(0, 4) == "Ptr<" && typeName.back() == '>';
+}
+
+inline std::string pointerElementTypeName(std::string_view pointerTypeName) {
+    if (!isPointerTypeName(pointerTypeName)) return {};
+    return std::string(pointerTypeName.substr(4, pointerTypeName.size() - 5));
+}
+
+inline bool isSupportedPointerTypeName(std::string_view typeName) {
+    if (!isPointerTypeName(typeName)) return false;
+    const std::string elementType = pointerElementTypeName(typeName);
+    if (isPointerTypeName(elementType)) return isSupportedPointerTypeName(elementType);
+    return elementType == "byte" || elementType == "small" || elementType == "int" ||
+           elementType == "long" || elementType == "float" || elementType == "double" ||
+           elementType == "bool" || elementType == "boolean" || elementType == "string";
+}
 
 inline std::string canonicalFunctionType(std::string type) {
     if (!type.empty() && type.back() == '?') {
         type.pop_back();
+    }
+    if (isPointerTypeName(type)) {
+        return "Ptr<" + canonicalFunctionType(pointerElementTypeName(type)) + ">";
     }
     if (type == "bool") {
         return "boolean";
@@ -77,6 +102,7 @@ struct ASTNode {
     int column;
     std::vector<std::unique_ptr<ASTNode>> children;
     mutable std::string resolvedFunctionName;
+    mutable std::string resolvedTypeName;
 
     explicit ASTNode(NodeType t, std::string v = "", bool isconst = false, bool IsSticky = false, bool StickyUsed = false, bool isNullable = false, int l = 0, int c = 0)
         : type(t), isConst(isconst) , isSticky(IsSticky), stickyUsed(StickyUsed) , isNullable(isNullable), value(std::move(v)), line(l), column(c) {}
@@ -110,6 +136,7 @@ class AST {
     std::unique_ptr<ASTNode> makeDeclaration(const std::string& name,  bool isConst, bool stickyUsed, bool isSticky, bool isNullable, int line = 0, int column = 0);
     std::unique_ptr<ASTNode> makeType(const std::string& name, int line = 0, int column = 0);
     std::unique_ptr<ASTNode> makeBinaryOp(const std::string& op, std::unique_ptr<ASTNode> left, std::unique_ptr<ASTNode> right, int line = 0, int column = 0);
+    std::unique_ptr<ASTNode> makeUnaryOp(NodeType type, std::unique_ptr<ASTNode> operand, int line = 0, int column = 0);
     void addChild(std::unique_ptr<ASTNode> child);
     void addAssignment(const std::string& var, std::unique_ptr<ASTNode> expr, int line = 0, int column = 0);
     void addDeclaration(const std::string& var, std::unique_ptr<ASTNode> expr, std::string type,  bool isConst = false, bool stickyUsed = false, bool isSticky = false, bool isNullable = false, int line = 0, int column = 0);

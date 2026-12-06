@@ -15,6 +15,7 @@
 #endif
 #include "../parser/parser.h"
 #include "llvm/IR/LLVMContext.h"
+#include "llvm/IR/DataLayout.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/TargetParser/Host.h"
@@ -642,6 +643,17 @@ void CodeGenerator::visitAssignment(const ASTNode *node) {
     const ASTNode *idNode = node->children[0].get();
     const ASTNode *valNode = node->children[1].get();
 
+    if (idNode->type == NodeType::DEREFERENCE) {
+        llvm::Value* pointer = visitExpression(idNode->children[0].get());
+        llvm::Value* value = visitExpression(valNode);
+        if (!pointer || !value) return;
+        namedValuesStruct targetInfo{};
+        targetInfo.nodeType = getNodeType(idNode->resolvedTypeName);
+        visitAssigmentVariables(&targetInfo, value);
+        builder.CreateStore(value, pointer);
+        return;
+    }
+
     if (idNode->type == NodeType::ARRAY_ACCESS) {
         visitArrayElementAssignment(idNode, valNode);
         return;
@@ -921,6 +933,25 @@ llvm::Value *CodeGenerator::visitExpression(const ASTNode *node) {
             }
             expect("Compile Error: variable '" + node->value + "' not found");
         }
+        case NodeType::ADDRESS_OF: {
+            const ASTNode* operand = node->children[0].get();
+            if (operand->type == NodeType::ARRAY_ACCESS) {
+                return visitArrayElementAddress(operand);
+            }
+            namedValuesStruct* var = lookupNamedValue(operand->value);
+            if (!var) {
+                expect("Compile Error: variable '" + operand->value + "' not found");
+                return nullptr;
+            }
+            return var->pointer;
+        }
+        case NodeType::DEREFERENCE: {
+            llvm::Value* pointer = visitExpression(node->children[0].get());
+            if (!pointer) return nullptr;
+            const std::string pointerType = node->children[0]->resolvedTypeName;
+            llvm::Type* elementType = getLLVMType(pointerElementTypeName(pointerType));
+            return builder.CreateLoad(elementType, pointer, "ptr.deref");
+        }
         case NodeType::BINARY_OPERATION: {
             const ASTNode *leftNode = node->children[0].get();
             const ASTNode *rightNode = node->children[1].get();
@@ -937,6 +968,36 @@ llvm::Value *CodeGenerator::visitExpression(const ASTNode *node) {
             llvm::Value *L = visitExpression(leftNode);
             llvm::Value *R = visitExpression(rightNode);
             if (!L || !R) return nullptr;
+
+            if (L->getType()->isPointerTy() || R->getType()->isPointerTy()) {
+                if (node->value == "-" && L->getType()->isPointerTy() && R->getType()->isPointerTy()) {
+                    llvm::Value* leftAddress = builder.CreatePtrToInt(L, builder.getInt64Ty(), "ptr.left.int");
+                    llvm::Value* rightAddress = builder.CreatePtrToInt(R, builder.getInt64Ty(), "ptr.right.int");
+                    llvm::Value* byteDifference = builder.CreateSub(leftAddress, rightAddress, "ptr.byte.diff");
+                    const std::string pointerType = leftNode->resolvedTypeName;
+                    llvm::Type* elementType = getLLVMType(pointerElementTypeName(pointerType));
+                    const uint64_t elementSize = module->getDataLayout()
+                                                     .getTypeAllocSize(elementType).getFixedValue();
+                    return builder.CreateSDiv(byteDifference, builder.getInt64(elementSize), "ptr.element.diff");
+                }
+
+                llvm::Value* pointer = nullptr;
+                llvm::Value* offset = nullptr;
+                if (L->getType()->isPointerTy() && R->getType()->isIntegerTy()) {
+                    pointer = L;
+                    offset = builder.CreateIntCast(R, builder.getInt64Ty(), true, "ptr.offset.cast");
+                    if (node->value == "-") offset = builder.CreateNeg(offset, "ptr.offset.neg");
+                } else if (node->value == "+" && R->getType()->isPointerTy() && L->getType()->isIntegerTy()) {
+                    pointer = R;
+                    offset = builder.CreateIntCast(L, builder.getInt64Ty(), true, "ptr.offset.cast");
+                }
+                if (pointer && offset) {
+                    const ASTNode* pointerNode = L->getType()->isPointerTy() ? leftNode : rightNode;
+                    llvm::Type* elementType = getLLVMType(pointerElementTypeName(pointerNode->resolvedTypeName));
+                    return builder.CreateGEP(elementType, pointer, offset, "ptr.offset");
+                }
+                return nullptr;
+            }
 
             if (node->value == "and") {
                 return builder.CreateAnd(toBool(L), toBool(R), "andtmp");
@@ -1027,8 +1088,7 @@ llvm::Value *CodeGenerator::visitExpression(const ASTNode *node) {
     }
 }
 
-llvm::Value *CodeGenerator::visitArrayAccess(const ASTNode *node) {
-
+llvm::Value *CodeGenerator::visitArrayElementAddress(const ASTNode *node) {
     const ASTNode *arrayNode = node->children[0].get();
     const ASTNode *indexNode = node->children[1].get();
 
@@ -1054,8 +1114,13 @@ llvm::Value *CodeGenerator::visitArrayAccess(const ASTNode *node) {
 
     emitBoundsCheck(indexVal, allocType);
 
-    llvm::Value *gepPtr = builder.CreateGEP(allocType, var->pointer, {builder.getInt32(0), indexVal}, "arr.gep");
+    return builder.CreateGEP(allocType, var->pointer, {builder.getInt32(0), indexVal}, "arr.gep");
+}
 
+llvm::Value *CodeGenerator::visitArrayAccess(const ASTNode *node) {
+    llvm::Value *gepPtr = visitArrayElementAddress(node);
+    if (!gepPtr) return nullptr;
+    llvm::Type *allocType = lookupNamedValue(node->children[0]->value)->pointer->getAllocatedType();
     llvm::ArrayType *arrayType = llvm::cast<llvm::ArrayType>(allocType);
     llvm::Type *elementType = arrayType->getElementType();
     llvm::Value *loadedVal = builder.CreateLoad(elementType, gepPtr, "arr.load");

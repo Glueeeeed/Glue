@@ -47,6 +47,7 @@ class Parser {
         std::unique_ptr<ASTNode>  parseAddition();
         std::unique_ptr<ASTNode> parseCoalescing();
         std::unique_ptr<ASTNode>  parseMultiplication();
+        std::unique_ptr<ASTNode> parseUnary();
         std::unique_ptr<ASTNode> parseLiteral();
         std::unique_ptr<ASTNode>  parseFunctionCall();
         std::unique_ptr<ASTNode> parseArrayDeclaration(const std::string& type);
@@ -77,6 +78,9 @@ class Parser {
         std::vector<std::pair<std::string, std::string>>  parse_args();
         void consume(TokenType expectedType, const std::string& errMsg);
         std::pair<std::string, std::string> parseFunctionHeader();
+        bool isTypeStart(const Token& token) const;
+        std::string parseTypeName();
+        void parsePointerAssignmentStatement(ASTNode* parentBlock);
         static void expect(std::string msg, std::string filePath, int line, int column);
         void printASTCall();
         AST getAST() { return std::move(ast); }

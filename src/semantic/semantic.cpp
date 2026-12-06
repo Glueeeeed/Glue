@@ -5,6 +5,13 @@
 #include <cstdlib>
 #include <sstream>
 
+namespace {
+bool isIntegerType(NodeType type) {
+    return type == NodeType::NUMBER_BYTE || type == NodeType::NUMBER_SMALL || type == NodeType::NUMBER ||
+           type == NodeType::NUMBER_LONG;
+}
+}
+
 // Priority order (lowest to highest):
 // byte(0) < small(1) < int(2) < long(3) < float(5) < double(6)
 int SemanticAnalyzer::getTypePriority(NodeType t) {
@@ -51,6 +58,7 @@ std::string SemanticAnalyzer::nodeTypeToString(NodeType t) {
         case NodeType::NUMBER_FLOAT : return "'float'";
         case NodeType::NULO : return "'nulo'";
         case NodeType::BOOLEAN: return "'boolean'";
+        case NodeType::POINTER: return "'pointer'";
         case NodeType::ARRAY_DECLARATION: return "'array'";
 
         default: return "unknown";
@@ -132,6 +140,11 @@ void SemanticAnalyzer::visitDeclaration(const ASTNode* node) {
     NodeType valueType = inferType(valNode);
     bool valueIsNullable = isExprNullable(valNode);
 
+    if (isPointerTypeName(varType) && (!isSupportedPointerTypeName(varType) || node->isNullable)) {
+        expect("Compile Error: pointers must be non-nullable and point to a supported value type",
+               typeNode->line, typeNode->column);
+    }
+
 
     if (varType == "byte") typeNode->type = NodeType::NUMBER_BYTE;
     else if (varType == "small") typeNode->type = NodeType::NUMBER_SMALL;
@@ -142,7 +155,13 @@ void SemanticAnalyzer::visitDeclaration(const ASTNode* node) {
 
 
 
-    if (!isCompatible(varType, valueType)) {
+    bool compatibleType = isCompatible(varType, valueType);
+    if (isPointerTypeName(varType) || valueType == NodeType::POINTER) {
+        compatibleType = isPointerTypeName(varType) && valueType == NodeType::POINTER &&
+                         canonicalFunctionType(varType) == canonicalFunctionType(inferTypeName(valNode));
+    }
+
+    if (!compatibleType) {
         bool isNumericType = (varType == "byte" || varType == "small" || varType == "int" ||
                               varType == "long" || varType == "float" || varType == "double");
         bool isLiteral = (valNode->type == NodeType::NUMBER || valNode->type == NodeType::NUMBER_BYTE ||
@@ -193,6 +212,7 @@ NodeType SemanticAnalyzer::inferType(const ASTNode* node) {
             }
 
             if (functionInfo) {
+                node->resolvedTypeName = functionInfo->type;
                 return mapStringToNodeType(functionInfo->type);
             }
 
@@ -207,6 +227,36 @@ NodeType SemanticAnalyzer::inferType(const ASTNode* node) {
 
             NodeType leftType = inferType(leftNode);
             NodeType rightType = inferType(rightNode);
+
+            const bool leftIsPointer = leftType == NodeType::POINTER;
+            const bool rightIsPointer = rightType == NodeType::POINTER;
+            if (leftIsPointer || rightIsPointer) {
+                const std::string leftTypeName = leftIsPointer ? canonicalFunctionType(inferTypeName(leftNode)) : "";
+                const std::string rightTypeName = rightIsPointer ? canonicalFunctionType(inferTypeName(rightNode)) : "";
+                if (node->value == "==" || node->value == "!=") {
+                    if (leftIsPointer && rightIsPointer && leftTypeName == rightTypeName) return NodeType::BOOLEAN;
+                    expect("Compile Error: pointer equality requires two values with the same pointer type",
+                           node->line, node->column);
+                }
+                if (node->value == "+" && leftIsPointer && isIntegerType(rightType)) {
+                    node->resolvedTypeName = leftTypeName;
+                    return NodeType::POINTER;
+                }
+                if (node->value == "+" && rightIsPointer && isIntegerType(leftType)) {
+                    node->resolvedTypeName = rightTypeName;
+                    return NodeType::POINTER;
+                }
+                if (node->value == "-" && leftIsPointer && isIntegerType(rightType)) {
+                    node->resolvedTypeName = leftTypeName;
+                    return NodeType::POINTER;
+                }
+                if (node->value == "-" && leftIsPointer && rightIsPointer && leftTypeName == rightTypeName) {
+                    node->resolvedTypeName = "long";
+                    return NodeType::NUMBER_LONG;
+                }
+                expect("Compile Error: invalid operation '" + node->value + "' for pointer operands",
+                       node->line, node->column);
+            }
 
             if (node->value != "==" && node->value != "!=" && node->value != "sino") {
                 if (isExprNullable(leftNode) || isExprNullable(rightNode)) {
@@ -240,6 +290,7 @@ NodeType SemanticAnalyzer::inferType(const ASTNode* node) {
 
         case NodeType::IDENTIFIER: {
             if (SymbolInfo* info = symbolTable.lookup(node->value)) {
+                node->resolvedTypeName = info->type;
                 return mapStringToNodeType(info->type);
             }
             expect("Compile Error: variable '" + node->value + "' is not declared in this scope", node->line, node->column);
@@ -254,10 +305,56 @@ NodeType SemanticAnalyzer::inferType(const ASTNode* node) {
             if (arrayExpr->type == NodeType::IDENTIFIER) {
                 SymbolInfo* info = symbolTable.lookup(arrayExpr->value);
                 if (info && info->isArray) {
+                    node->resolvedTypeName = info->elementType;
                     return mapStringToNodeType(info->elementType);
                 }
             }
             return NodeType::BOND;
+        }
+
+        case NodeType::ADDRESS_OF: {
+            if (node->children.empty()) return NodeType::BOND;
+            const ASTNode* operand = node->children[0].get();
+            if (operand->type != NodeType::IDENTIFIER && operand->type != NodeType::ARRAY_ACCESS) {
+                expect("Compile Error: address-of requires a modifiable l-value", node->line, node->column);
+                return NodeType::BOND;
+            }
+
+            if (operand->type == NodeType::ARRAY_ACCESS) {
+                visitArrayAccess(operand);
+            }
+
+            const ASTNode* identifier = operand->type == NodeType::ARRAY_ACCESS
+                                            ? operand->children[0].get()
+                                            : operand;
+            SymbolInfo* info = identifier && identifier->type == NodeType::IDENTIFIER
+                                   ? symbolTable.lookup(identifier->value)
+                                   : nullptr;
+            if (info && info->isConst) {
+                expect("Compile Error: cannot take the address of constant '" + identifier->value + "'",
+                       node->line, node->column);
+            }
+
+            const std::string operandType = inferTypeName(operand);
+            if (isExprNullable(operand) || !isSupportedPointerTypeName("Ptr<" + operandType + ">")) {
+                expect("Compile Error: address-of requires a mutable l-value of a supported value type",
+                       node->line, node->column);
+            }
+            node->resolvedTypeName = "Ptr<" + canonicalFunctionType(operandType) + ">";
+            return NodeType::POINTER;
+        }
+
+        case NodeType::DEREFERENCE: {
+            if (node->children.empty()) return NodeType::BOND;
+            const ASTNode* operand = node->children[0].get();
+            const std::string pointerType = inferTypeName(operand);
+            if (isExprNullable(operand) || !isSupportedPointerTypeName(pointerType)) {
+                expect("Compile Error: dereference requires a non-nullable pointer to a supported value type",
+                       node->line, node->column);
+                return NodeType::BOND;
+            }
+            node->resolvedTypeName = pointerElementTypeName(pointerType);
+            return mapStringToNodeType(node->resolvedTypeName);
         }
 
         case NodeType::ARRAY_LITERAL: {
@@ -272,8 +369,32 @@ NodeType SemanticAnalyzer::inferType(const ASTNode* node) {
     }
 }
 
+std::string SemanticAnalyzer::inferTypeName(const ASTNode* node) {
+    if (!node) return "bond";
+    const NodeType type = inferType(node);
+    if (!node->resolvedTypeName.empty()) {
+        return canonicalFunctionType(node->resolvedTypeName);
+    }
+
+    switch (type) {
+        case NodeType::NUMBER: return "int";
+        case NodeType::NUMBER_BYTE: return "byte";
+        case NodeType::NUMBER_SMALL: return "small";
+        case NodeType::NUMBER_LONG: return "long";
+        case NodeType::NUMBER_FLOAT: return "float";
+        case NodeType::NUMBER_DOUBLE: return "double";
+        case NodeType::TOKEN_STRING: return "string";
+        case NodeType::BOOLEAN: return "boolean";
+        case NodeType::NULO: return "nulo";
+        case NodeType::POINTER: return "pointer";
+        case NodeType::ARRAY_DECLARATION: return "array";
+        default: return "bond";
+    }
+}
+
 
 bool SemanticAnalyzer::isCompatible(const std::string& declaredType, NodeType valueType) {
+    if (isSupportedPointerTypeName(declaredType) && valueType == NodeType::POINTER) return true;
     if (declaredType == "byte" && (valueType == NodeType::NUMBER_BYTE || valueType == NodeType::NULO)) return true;
     if (declaredType == "small" && (valueType == NodeType::NUMBER_SMALL || valueType == NodeType::NULO)) return true;
     if (declaredType == "int" && (valueType == NodeType::NUMBER || valueType == NodeType::NULO)) return true;
@@ -373,6 +494,41 @@ void SemanticAnalyzer::visitAssignment(const ASTNode* node) {
     const ASTNode* target  = node->children[0].get();
     const ASTNode* value = node->children[1].get();
 
+    if (target->type == NodeType::DEREFERENCE) {
+        inferType(target);
+        const NodeType valueType = inferType(value);
+        const std::string targetType = target->resolvedTypeName;
+        if (value->type == NodeType::NULO || isExprNullable(value)) {
+            expect("Compile Error: cannot assign a nullable value through '" +
+                       inferTypeName(target->children[0].get()) + "'",
+                   value->line, value->column);
+        }
+        bool compatibleType = isCompatible(targetType, valueType);
+        if (isPointerTypeName(targetType) || valueType == NodeType::POINTER) {
+            compatibleType = isPointerTypeName(targetType) && valueType == NodeType::POINTER &&
+                             canonicalFunctionType(targetType) == canonicalFunctionType(inferTypeName(value));
+        }
+        if (!compatibleType) {
+            const bool isNumericTarget = targetType == "byte" || targetType == "small" ||
+                                         targetType == "int" || targetType == "long" ||
+                                         targetType == "float" || targetType == "double";
+            const bool isLiteral = value->type == NodeType::NUMBER || value->type == NodeType::NUMBER_BYTE ||
+                                   value->type == NodeType::NUMBER_SMALL || value->type == NodeType::NUMBER_LONG ||
+                                   value->type == NodeType::NUMBER_FLOAT || value->type == NodeType::NUMBER_DOUBLE;
+            if (isNumericTarget && isLiteral && literalFitsInType(value->value, targetType)) {
+            } else if (isNarrowingConversion(targetType, valueType)) {
+                warn("Possible loss of precision when assigning through '" +
+                         inferTypeName(target->children[0].get()) + "'",
+                     value->line, value->column);
+            } else {
+                expect("Compile Error: cannot assign '" + inferTypeName(value) +
+                       "' through '" + inferTypeName(target->children[0].get()) + "'",
+                       value->line, value->column);
+            }
+        }
+        return;
+    }
+
     if (target->type == NodeType::ARRAY_ACCESS) {
         visitArrayElementAssignment(target, value);
         return;
@@ -386,7 +542,17 @@ SymbolInfo* SemanticAnalyzer::visitFunctionCall(const ASTNode* node) {
     node->resolvedFunctionName.clear();
 
 
-    if (funcName == "shout" || funcName == "shin" ) {
+    if (funcName == "shout") {
+        for (const auto& argument : node->children) {
+            if (inferType(argument.get()) == NodeType::POINTER) {
+                expect("Compile Error: 'shout' cannot print a pointer value as a string",
+                       argument->line, argument->column);
+            }
+        }
+        return nullptr;
+    }
+
+    if (funcName == "shin") {
         return nullptr;
     }
 
@@ -402,7 +568,7 @@ SymbolInfo* SemanticAnalyzer::visitFunctionCall(const ASTNode* node) {
     std::ostringstream argumentTypes;
     for (size_t i = 0; i < node->children.size(); ++i) {
         if (i > 0) argumentTypes << ", ";
-        argumentTypes << nodeTypeToString(inferType(node->children[i].get()));
+        argumentTypes << "'" << inferTypeName(node->children[i].get()) << "'";
     }
     const std::string argumentDescription = "(" + argumentTypes.str() + ")";
 

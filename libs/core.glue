@@ -43,6 +43,7 @@ externo func byte glue_no_nulo_byte(byte? value);
 externo func double glue_no_nulo_double(double? value);
 externo func float glue_no_nulo_float(float? value);
 externo func string glue_no_nulo_string(string? value);
+externo func glue_free(Ptr<string> val);
 
 
 
@@ -236,8 +237,6 @@ func float noNulo(float? value) {
 }
 
 
-
-
 func string noNulo(string? value) {
     if (isNulo(value)){
         abortar("Cannot parse to non-nulo when value is nulo");
@@ -245,6 +244,14 @@ func string noNulo(string? value) {
 
     return glue_no_nulo_string(value);
 }
+
+// Free
+
+
+
+
+
+
 
 
 

@@ -14,7 +14,7 @@ llvm::Type *CodeGenerator::getLLVMType(const std::string &typeName, bool isNulla
     } else if (typeName == "double") baseType = builder.getDoubleTy();
     else if (typeName == "float") baseType = builder.getFloatTy();
     else if (typeName == "bool" || typeName == "boolean") baseType = builder.getInt1Ty();
-    else if (typeName == "string") baseType = builder.getPtrTy();
+    else if (typeName == "string" || isPointerTypeName(typeName)) baseType = builder.getPtrTy();
     else baseType = builder.getVoidTy();
 
     if (isNullable) {
@@ -136,6 +136,7 @@ NodeType CodeGenerator::getNodeType(const std::string &typeName) {
     if (typeName == "double") return NodeType::NUMBER_DOUBLE;
     if (typeName == "bool" || typeName == "boolean") return NodeType::BOOLEAN;
     if (typeName == "string") return NodeType::TOKEN_STRING;
+    if (isSupportedPointerTypeName(typeName)) return NodeType::POINTER;
     return NodeType::BOND;
 }
 
@@ -587,6 +588,13 @@ llvm::Value *CodeGenerator::binaryExpressionComparison(const ASTNode *node) {
     llvm::Value *leftValue = visitExpression(leftNode);
     llvm::Value *rightValue = visitExpression(rightNode);
     if (!leftValue || !rightValue) return nullptr;
+
+    if (leftValue->getType()->isPointerTy() || rightValue->getType()->isPointerTy()) {
+        if (!leftValue->getType()->isPointerTy() || !rightValue->getType()->isPointerTy()) return nullptr;
+        return node->value == "=="
+                   ? builder.CreateICmpEQ(leftValue, rightValue, "ptr.cmptmp")
+                   : builder.CreateICmpNE(leftValue, rightValue, "ptr.cmptmp");
+    }
 
     if (node->value == "==" || node->value == "!=") {
         bool isLeftBool = leftValue->getType()->isIntegerTy(1);

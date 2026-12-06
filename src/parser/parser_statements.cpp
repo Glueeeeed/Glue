@@ -54,6 +54,23 @@ void Parser::parseDeclarationStatement(ASTNode* parentBlock) {
     consume(TokenType::SEMICOLON, "Syntax Error: expected ';' after declaration");
 }
 
+void Parser::parsePointerAssignmentStatement(ASTNode* parentBlock) {
+    Token token = currentToken();
+    auto target = parseUnary();
+    if (target->type != NodeType::DEREFERENCE) {
+        expect("Syntax Error: expected a dereference assignment target", token.filePath, token.line, token.column);
+    }
+    consume(TokenType::EQUALS, "Syntax Error: expected '=' after dereference assignment target");
+    auto value = parseExpression();
+    consume(TokenType::SEMICOLON, "Syntax Error: expected ';' after dereference assignment");
+
+    auto assignment = std::make_unique<ASTNode>(NodeType::ASSIGNMENT, "", false, false, false,
+                                                false, token.line, token.column);
+    assignment->children.push_back(std::move(target));
+    assignment->children.push_back(std::move(value));
+    parentBlock->children.push_back(std::move(assignment));
+}
+
 void Parser::parseIdentifierStatement(ASTNode* parentBlock, const Token& token) {
     if (peekToken().type == TokenType::EQUALS) {
         parentBlock->children.push_back(parseAssign());

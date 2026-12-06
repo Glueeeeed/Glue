@@ -1,11 +1,11 @@
-# Syntax, Types & Mutability
+# Types & Mutability
 
-Glue is a statically and strongly typed language with an emphasis on explicit variable mutability and clear syntax.
+**Glue** is a statically and strongly typed language with an emphasis on explicit variable mutability and clear syntax.
 
 
 ## Comments
 
-Glue supports both single-line comments and distinctive block comments:
+**Glue** supports both single-line comments and distinctive block comments:
 
 - **Single-line comment**: Begins with `//` and continues to the end of the line.
 - **Glue block comment**: Begins with `/*g` and ends with `g*/`.
@@ -22,7 +22,7 @@ g*/
 
 ## Data Types
 
-Glue provides fundamental primitive types mapped directly to native LLVM representations:
+**Glue** provides fundamental primitive types mapped directly to native LLVM representations:
 
 | Type | LLVM Equivalent | Description | Example Literal |
 | :--- | :--- | :--- | :--- |
@@ -34,6 +34,7 @@ Glue provides fundamental primitive types mapped directly to native LLVM represe
 | `double` | `double` | 64-bit double-precision floating point | `3.1415926535` |
 | `bool` / `boolean` | `i1` | Boolean logical values | `true`, `false` |
 | `string` | `ptr` | Null-terminated string literal | `"Hello, Glue!"` |
+| `Ptr<T>` | `ptr` | Non-nullable pointer to a supported value type ([pointer guide](/guide/pointers)) | `&value` |
 
 ::: tip Numeric Literals
 Floating-point numbers with a trailing `f` (e.g. `10.5f`) are parsed as `float`. Floating-point numbers without suffix (e.g. `10.5`) default to `double`.
@@ -42,7 +43,7 @@ Floating-point numbers with a trailing `f` (e.g. `10.5f`) are parsed as `float`.
 
 ## Variable Declarations & Mutability Modifiers
 
-Glue introduces three tiers of variable mutability:
+**Glue** introduces three tiers of variable mutability:
 
 ### 1. Standard-Mutable Variables
 Declared with `<type> <identifier> = <expression>;`. Can be reassigned arbitrarily many times.
@@ -83,7 +84,7 @@ Sticky variables are not allowed in `while` statement. Declaration and asignment
 
 ## Type Promotion
 
-Glue automatically promotes operand types during binary arithmetic and comparison operations. When two operands of different numeric types participate in an operation, the result type is the wider (higher-priority) type. This prevents data loss and matches the behavior of languages like C and Java.
+**Glue** automatically promotes operand types during binary arithmetic and comparison operations. When two operands of different numeric types participate in an operation, the result type is the wider (higher-priority) type. This prevents data loss and matches the behavior of languages like C and Java.
 
 ### Type Priority Table
 

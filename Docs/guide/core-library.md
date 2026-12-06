@@ -1,31 +1,199 @@
 # Core Library
 
-The Glue core library is defined in `libs/core.glue`. Import it explicitly with `import core;` before using its functions:
+The Glue core library is defined in `libs/core.glue`. Import it with `import core;` before using its functions:
 
 ```c
 import core;
 
 func int main() {
-    int number = toInt("42");
+    int? parsed = toInt("42");
+    if (!isNulo(parsed)) {
+        shout(noNulo(parsed));
+    }
+    return 0;
+}
+```
+
+## String and execution functions
+
+### `equals`
+
+`equals(string str1, string str2)` returns `boolean`. It returns `true` when the two strings have identical contents and `false` otherwise. The comparison is case-sensitive.
+
+```c
+import core;
+
+func int main() {
+    shout(equals("Glue", "Glue")); // true
+    shout(equals("Glue", "glue")); // false
+    return 0;
+}
+```
+
+### `abortar`
+
+`abortar(string msg)` terminates program execution and passes `msg` as the error message. Use it when execution cannot safely continue.
+
+```c
+import core;
+
+func int main() {
+    abortar("Unable to continue");
+    return 0;
+}
+```
+
+## Numeric functions
+
+### `isNumeric`
+
+`isNumeric(string value)` returns `boolean`. It returns `true` when the complete string can be parsed as a finite number, and `false` for an empty string, invalid text, trailing non-numeric characters, or a non-finite value.
+
+```c
+import core;
+
+func int main() {
+    shout(isNumeric("12.5"));    // true
+    shout(isNumeric("12cats"));  // false
+    return 0;
+}
+```
+
+### `toInt`
+
+`toInt` has three overloads:
+
+| Signature | Result | Description |
+| :--- | :--- | :--- |
+| `toInt(string value)` | `int?` | Parses numeric text. Returns `nulo` with a reason if the text is not numeric. Use integer-formatted strings: this overload uses integer parsing, so decimal or exponent text may be reduced to its integer prefix (for example, `"12.5"` becomes `12`). |
+| `toInt(double value)` | `int` | Converts a `double` to an integer by truncating the fractional part toward zero. |
+| `toInt(float value)` | `int` | Converts a `float` to an integer by truncating the fractional part toward zero. |
+
+```c
+import core;
+
+func int main() {
+    int? parsed = toInt("42");
+    if (isNulo(parsed)) {
+        shout(getReason(parsed));
+    } else {
+        shout(noNulo(parsed)); // 42
+    }
+
+    shout(toInt(7.9));  // 7
+    shout(toInt(-7.9)); // -7
+    return 0;
+}
+```
+
+### `toDouble`
+
+`toDouble` has two overloads:
+
+| Signature | Result | Description |
+| :--- | :--- | :--- |
+| `toDouble(string value)` | `double?` | Parses numeric text. Returns `nulo` with a reason if the complete string is not a finite number. |
+| `toDouble(int value)` | `double` | Converts an integer to a `double`. |
+
+```c
+import core;
+
+func int main() {
+    double? parsed = toDouble("3.125");
+    if (!isNulo(parsed)) {
+        shout(noNulo(parsed)); // 3.125
+    }
+
+    shout(toDouble(42)); // 42.0
+    return 0;
+}
+```
+
+### `toFloat`
+
+`toFloat` has two overloads:
+
+| Signature | Result | Description |
+| :--- | :--- | :--- |
+| `toFloat(string value)` | `float?` | Parses numeric text. Returns `nulo` with a reason if the complete string is not a finite number. |
+| `toFloat(int value)` | `float` | Converts an integer to a `float`; the result may be rounded to the nearest representable value. |
+
+```c
+import core;
+
+func int main() {
+    float? parsed = toFloat("2.5");
+    if (!isNulo(parsed)) {
+        shout(noNulo(parsed)); // 2.5
+    }
+
+    shout(toFloat(42)); // 42.0
+    return 0;
+}
+```
+
+### `random`
+
+`random(int min, int max)` returns a pseudo-random `int` between the two bounds, inclusive. If `min` is greater than `max`, the bounds are swapped.
+
+```c
+import core;
+
+func int main() {
+    int number = random(1, 10); // Any integer from 1 through 10
     shout(number);
     return 0;
 }
 ```
 
-The library provides these helpers:
+## Nullable-value functions
 
-| Function | Description |
-| :--- | :--- |
-| `equals(string, string)` | Checks whether two strings are equal. |
-| `abortar(string)` | Stops execution and reports the supplied error message. |
-| `isNumeric(string)` | Checks whether a string represents a numeric value. |
-| `toInt(string)`, `toInt(double)`, `toInt(float)` | Converts a string or floating-point value to `int`. |
-| `toDouble(string)`, `toDouble(int)` | Converts a string or integer to `double`. |
-| `toFloat(string)`, `toFloat(int)` | Converts a string or integer to `float`. |
-| `random(int, int)` | Returns a random integer for the given bounds. |
-| `getReason(T?)` | Retrieves an error message from the nulo structure. |
- 
+These helpers work with nullable types (types written with `?`). The available overloads are listed individually below.
 
-String conversion functions validate string input with `isNumeric` and call `abortar` when it is invalid. The core library declares external runtime functions for string comparison, numeric checks and conversions, aborting, and random number generation.
+### `getReason`
 
-Console input and output functions such as `shout(...)` and `shin()` are language-provided and are documented in [Input & Output](/guide/io); they are not defined in `core.glue`.
+`getReason` returns the reason string stored in a nullable value. It is overloaded for all **nullable** types. Use it to inspect why a value is `nulo`, such as after a failed conversion.
+
+```c
+import core;
+
+func int main() {
+    int? parsed = toInt("not a number");
+    if (isNulo(parsed)) {
+        shout(getReason(parsed)); // Cannot parse: invalid number
+    }
+    return 0;
+}
+```
+
+### `isNulo`
+
+`isNulo` returns `boolean`: `true` if the nullable value is `nulo`, otherwise `false`. It is overloaded for all **nullable** types.
+
+```c
+import core;
+
+func int main() {
+    int? value = nulo;
+    shout(isNulo(value)); // true
+    return 0;
+}
+```
+
+### `noNulo`
+
+`noNulo` extracts the non-null value from a nullable value. It is overloaded for all **nullable** types, each overload returns the corresponding non-nullable type. If the argument is `nulo`, the function aborts execution instead of returning a value.
+
+```c
+import core;
+
+func int main() {
+    int? value = toInt("42");
+    if (!isNulo(value)) {
+        int number = noNulo(value);
+        shout(number); // 42
+    }
+    return 0;
+}
+```
+

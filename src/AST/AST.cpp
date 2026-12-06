@@ -53,6 +53,12 @@ std::unique_ptr<ASTNode> AST::makeBinaryOp(const std::string& op, std::unique_pt
     return node;
 }
 
+std::unique_ptr<ASTNode> AST::makeUnaryOp(NodeType type, std::unique_ptr<ASTNode> operand, int line, int column) {
+    auto node = std::make_unique<ASTNode>(type, "", false, false, false, false, line, column);
+    node->children.push_back(std::move(operand));
+    return node;
+}
+
 std::unique_ptr<ASTNode> AST::makeArrayType(const std::string& elementType, std::unique_ptr<ASTNode> size) {
     auto call = std::make_unique<ASTNode>(NodeType::ARRAY_TYPE, elementType);
     call->children.push_back(std::move(size));
@@ -184,6 +190,9 @@ void AST::printAST(const ASTNode* node, int indent) const {
         case NodeType::NUMBER_DOUBLE: std::cout << "NUMBER_DOUBLE"; break;
         case NodeType::NUMBER_FLOAT: std::cout << "NUMBER_FLOAT"; break;
         case NodeType::BINARY_OPERATION: std::cout << "BINARY_OPERATION"; break;
+        case NodeType::POINTER: std::cout << "POINTER"; break;
+        case NodeType::ADDRESS_OF: std::cout << "ADDRESS_OF"; break;
+        case NodeType::DEREFERENCE: std::cout << "DEREFERENCE"; break;
         case NodeType::IF_STATEMENT: std::cout << "IF_STATEMENT"; break;
         case NodeType::BREAK_STATEMENT: std::cout << "BREAK_STATEMENT"; break;
         case NodeType::CONTINUE_STATEMENT: std::cout << "CONTINUE_STATEMENT"; break;
