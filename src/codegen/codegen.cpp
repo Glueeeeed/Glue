@@ -1301,6 +1301,10 @@ void CodeGenerator::save() {
     saveIr("gir.ll");
 }
 
+void CodeGenerator::debugMode() {
+    saveIr("debug.ll");
+}
+
 void CodeGenerator::run() {
     compileAndRun("glue_program", true);
 }

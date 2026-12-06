@@ -191,6 +191,10 @@ public:
         codegenComplete_ = true;
     }
 
+    void debug() {
+        codeGenerator_.debugMode();
+    }
+
     void compileAndRun(const std::string& outputBin = "glue_program", bool execute = false,
                        const std::string& optimization = "-O2") {
         if (!codegenComplete_) {

@@ -13,6 +13,7 @@ struct CompileOptions {
     std::string inputFile;
     bool run = false;
     bool jit = false;
+    bool debug = false;
     bool printAST = false;
     enum { O0 , O1 , O2, O3, Os, Oz } optLevel = O2;
     std::string optimization = "-O2";
@@ -89,6 +90,9 @@ CompileOptions parseArgs(int argc, char* argv[]) {
         else if (arg == "--jit") {
             opts.jit = true;
         }
+        else if (arg == "--debug") {
+            opts.debug = true;
+        }
         else if (arg == "--ast") {
             opts.printAST = true;
         }
@@ -135,6 +139,10 @@ int main(int argc, char* argv[]) {
         }
         session.analyzeAll();
         session.generateCode();
+
+        if (opts.debug) {
+            session.debug();
+        }
 
         if (opts.jit) {
             session.runJit();

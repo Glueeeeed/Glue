@@ -113,6 +113,7 @@ public:
     void generateCode(const std::vector<const ASTNode*>& roots);
     void generateCode(const std::vector<const ASTNode*>& roots, const std::vector<std::string>& sourceFiles);
     void generate(const ASTNode* node);
+    void debugMode();
 
     void saveIr(const std::string& filename = "gir.ll");
 
