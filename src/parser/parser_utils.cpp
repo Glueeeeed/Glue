@@ -11,12 +11,14 @@ std::vector<std::pair<std::string, std::string>> Parser::parse_args() {
             if (!isTypeStart(currentToken())) {
                 expect("Syntax Error: expected parameter type", currentToken().filePath, currentToken().line, currentToken().column);
             }
-            std::string paramType = parseTypeName();
+            bool isNullable = false;
+            std::string paramType = parseTypeName(isNullable);
 
             if (currentToken().type == TokenType::QUESTION) {
-                paramType += "?";
+                isNullable = true;
                 nextToken();
             }
+            if (isNullable) paramType += "?";
 
             if (currentToken().type != TokenType::IDENTIFIER) {
                 expect("Syntax Error: expected parameter name", currentToken().filePath, currentToken().line, currentToken().column);
@@ -51,12 +53,14 @@ std::pair<std::string, std::string> Parser::parseFunctionHeader() {
     std::string funcName;
 
     if (isTypeStart(typeOrIdToken)) {
-        returnType = parseTypeName();
+        bool returnIsNullable = false;
+        returnType = parseTypeName(returnIsNullable);
 
         if (currentToken().type == TokenType::QUESTION) {
-            returnType += "?";
+            returnIsNullable = true;
             nextToken();
         }
+        if (returnIsNullable) returnType += "?";
 
         Token idToken = currentToken();
         if (idToken.type != TokenType::IDENTIFIER) {
@@ -75,10 +79,12 @@ std::pair<std::string, std::string> Parser::parseFunctionHeader() {
 
 bool Parser::isTypeStart(const Token& token) const {
     return token.type == TokenType::TYPE ||
-           (token.type == TokenType::IDENTIFIER && token.value == "Ptr");
+           (token.type == TokenType::IDENTIFIER && token.value == "Ptr") ||
+           (token.type == TokenType::IDENTIFIER && token.value == "NuloPtr");
 }
 
-std::string Parser::parseTypeName() {
+std::string Parser::parseTypeName(bool& isNullable) {
+    isNullable = false;
     Token typeToken = currentToken();
     if (typeToken.type == TokenType::TYPE) {
         nextToken();
@@ -92,8 +98,29 @@ std::string Parser::parseTypeName() {
             expect("Syntax Error: expected an element type inside 'Ptr<...>'", currentToken().filePath,
                    currentToken().line, currentToken().column);
         }
-        const std::string elementType = parseTypeName();
+        bool elementIsNullable = false;
+        const std::string elementType = parseTypeName(elementIsNullable);
+        if (elementIsNullable) {
+            expect("Syntax Error: NuloPtr can only be used as the outermost pointer type",
+                   typeToken.filePath, typeToken.line, typeToken.column);
+        }
         consume(TokenType::GREATER, "Syntax Error: expected '>' after pointer element type");
+        return "Ptr<" + elementType + ">";
+    } else if (typeToken.type == TokenType::IDENTIFIER  && typeToken.value == "NuloPtr") {
+        nextToken();
+        consume(TokenType::LESS, "Syntax Error: expected '<' after 'NuloPtr'");
+        if (!isTypeStart(currentToken())) {
+            expect("Syntax Error: expected an element type inside 'NuloPtr<...>'", currentToken().filePath,
+                   currentToken().line, currentToken().column);
+        }
+        bool elementIsNullable = false;
+        const std::string elementType = parseTypeName(elementIsNullable);
+        if (elementIsNullable) {
+            expect("Syntax Error: NuloPtr can only be used as the outermost pointer type",
+                   typeToken.filePath, typeToken.line, typeToken.column);
+        }
+        consume(TokenType::GREATER, "Syntax Error: expected '>' after pointer element type");
+        isNullable = true;
         return "Ptr<" + elementType + ">";
     }
 

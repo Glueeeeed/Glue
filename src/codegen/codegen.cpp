@@ -647,6 +647,9 @@ void CodeGenerator::visitAssignment(const ASTNode *node) {
         llvm::Value* pointer = visitExpression(idNode->children[0].get());
         llvm::Value* value = visitExpression(valNode);
         if (!pointer || !value) return;
+        if (pointer->getType()->isStructTy()) {
+            pointer = builder.CreateExtractValue(pointer, 1, "ptr.deref");
+        }
         namedValuesStruct targetInfo{};
         targetInfo.nodeType = getNodeType(idNode->resolvedTypeName);
         visitAssigmentVariables(&targetInfo, value);
@@ -948,6 +951,9 @@ llvm::Value *CodeGenerator::visitExpression(const ASTNode *node) {
         case NodeType::DEREFERENCE: {
             llvm::Value* pointer = visitExpression(node->children[0].get());
             if (!pointer) return nullptr;
+            if (pointer->getType()->isStructTy()) {
+                pointer = builder.CreateExtractValue(pointer, 1, "ptr.deref");
+            }
             const std::string pointerType = node->children[0]->resolvedTypeName;
             llvm::Type* elementType = getLLVMType(pointerElementTypeName(pointerType));
             return builder.CreateLoad(elementType, pointer, "ptr.deref");
@@ -968,6 +974,13 @@ llvm::Value *CodeGenerator::visitExpression(const ASTNode *node) {
             llvm::Value *L = visitExpression(leftNode);
             llvm::Value *R = visitExpression(rightNode);
             if (!L || !R) return nullptr;
+
+            if (L->getType()->isStructTy() && isPointerTypeName(leftNode->resolvedTypeName)) {
+                L = builder.CreateExtractValue(L, 1, "unboxed_ptr_l");
+            }
+            if (R->getType()->isStructTy() && isPointerTypeName(rightNode->resolvedTypeName)) {
+                R = builder.CreateExtractValue(R, 1, "unboxed_ptr_r");
+            }
 
             if (L->getType()->isPointerTy() || R->getType()->isPointerTy()) {
                 if (node->value == "-" && L->getType()->isPointerTy() && R->getType()->isPointerTy()) {
@@ -1111,18 +1124,31 @@ llvm::Value *CodeGenerator::visitArrayElementAddress(const ASTNode *node) {
     }
 
     llvm::Type *allocType = var->pointer->getAllocatedType();
+    if (allocType->isArrayTy()) {
+        emitBoundsCheck(indexVal, allocType);
+        return builder.CreateGEP(allocType, var->pointer, {builder.getInt32(0), indexVal}, "arr.gep");
+    }
 
-    emitBoundsCheck(indexVal, allocType);
-
-    return builder.CreateGEP(allocType, var->pointer, {builder.getInt32(0), indexVal}, "arr.gep");
+    const std::string pointerType = arrayNode->resolvedTypeName;
+    if (!isPointerTypeName(pointerType)) {
+        expect("Compile Error: indexed value is not an array or pointer");
+        return nullptr;
+    }
+    llvm::Type *elementType = getLLVMType(pointerElementTypeName(pointerType));
+    llvm::Value *basePointer = builder.CreateLoad(allocType, var->pointer, arrayName + ".data");
+    if (basePointer->getType()->isStructTy()) {
+        basePointer = builder.CreateExtractValue(basePointer, 1, "ptr.arr.data");
+    }
+    return builder.CreateGEP(elementType, basePointer, indexVal, "ptr.arr.gep");
 }
 
 llvm::Value *CodeGenerator::visitArrayAccess(const ASTNode *node) {
     llvm::Value *gepPtr = visitArrayElementAddress(node);
     if (!gepPtr) return nullptr;
     llvm::Type *allocType = lookupNamedValue(node->children[0]->value)->pointer->getAllocatedType();
-    llvm::ArrayType *arrayType = llvm::cast<llvm::ArrayType>(allocType);
-    llvm::Type *elementType = arrayType->getElementType();
+    llvm::Type *elementType = allocType->isArrayTy()
+                                  ? llvm::cast<llvm::ArrayType>(allocType)->getElementType()
+                                  : getLLVMType(node->resolvedTypeName);
     llvm::Value *loadedVal = builder.CreateLoad(elementType, gepPtr, "arr.load");
 
     return loadedVal;

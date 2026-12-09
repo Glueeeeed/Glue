@@ -79,7 +79,7 @@ class Parser {
         void consume(TokenType expectedType, const std::string& errMsg);
         std::pair<std::string, std::string> parseFunctionHeader();
         bool isTypeStart(const Token& token) const;
-        std::string parseTypeName();
+        std::string parseTypeName(bool& isNullable);
         void parsePointerAssignmentStatement(ASTNode* parentBlock);
         static void expect(std::string msg, std::string filePath, int line, int column);
         void printASTCall();

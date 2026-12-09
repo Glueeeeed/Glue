@@ -368,7 +368,7 @@ std::unique_ptr<ASTNode> Parser::parseDeclaration() {
         nextToken();
     }
     Token typeToken = currentToken();
-    std::string type = parseTypeName();
+    std::string type = parseTypeName(isNullable);
 
     switch (currentToken().type) {
         case TokenType::LBRACKET: {

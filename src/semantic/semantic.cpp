@@ -140,8 +140,8 @@ void SemanticAnalyzer::visitDeclaration(const ASTNode* node) {
     NodeType valueType = inferType(valNode);
     bool valueIsNullable = isExprNullable(valNode);
 
-    if (isPointerTypeName(varType) && (!isSupportedPointerTypeName(varType) || node->isNullable)) {
-        expect("Compile Error: pointers must be non-nullable and point to a supported value type",
+    if (isPointerTypeName(varType) && !isSupportedPointerTypeName(varType)) {
+        expect("Compile Error: pointers must point to a supported value type",
                typeNode->line, typeNode->column);
     }
 
@@ -157,8 +157,10 @@ void SemanticAnalyzer::visitDeclaration(const ASTNode* node) {
 
     bool compatibleType = isCompatible(varType, valueType);
     if (isPointerTypeName(varType) || valueType == NodeType::POINTER) {
-        compatibleType = isPointerTypeName(varType) && valueType == NodeType::POINTER &&
-                         canonicalFunctionType(varType) == canonicalFunctionType(inferTypeName(valNode));
+        compatibleType = isPointerTypeName(varType) &&
+                         ((valueType == NodeType::POINTER &&
+                           canonicalFunctionType(varType) == canonicalFunctionType(inferTypeName(valNode))) ||
+                          valNode->type == NodeType::NULO);
     }
 
     if (!compatibleType) {
@@ -235,22 +237,42 @@ NodeType SemanticAnalyzer::inferType(const ASTNode* node) {
                 const std::string rightTypeName = rightIsPointer ? canonicalFunctionType(inferTypeName(rightNode)) : "";
                 if (node->value == "==" || node->value == "!=") {
                     if (leftIsPointer && rightIsPointer && leftTypeName == rightTypeName) return NodeType::BOOLEAN;
+                    if ((leftIsPointer && rightNode->type == NodeType::NULO && isExprNullable(leftNode)) ||
+                        (rightIsPointer && leftNode->type == NodeType::NULO && isExprNullable(rightNode))) {
+                        return NodeType::BOOLEAN;
+                    }
                     expect("Compile Error: pointer equality requires two values with the same pointer type",
                            node->line, node->column);
                 }
                 if (node->value == "+" && leftIsPointer && isIntegerType(rightType)) {
+                    if (isExprNullable(leftNode)) {
+                        expect("Compile Error: pointer arithmetic requires a non-nullable pointer; check it against nulo first",
+                               node->line, node->column);
+                    }
                     node->resolvedTypeName = leftTypeName;
                     return NodeType::POINTER;
                 }
                 if (node->value == "+" && rightIsPointer && isIntegerType(leftType)) {
+                    if (isExprNullable(rightNode)) {
+                        expect("Compile Error: pointer arithmetic requires a non-nullable pointer; check it against nulo first",
+                               node->line, node->column);
+                    }
                     node->resolvedTypeName = rightTypeName;
                     return NodeType::POINTER;
                 }
                 if (node->value == "-" && leftIsPointer && isIntegerType(rightType)) {
+                    if (isExprNullable(leftNode)) {
+                        expect("Compile Error: pointer arithmetic requires a non-nullable pointer; check it against nulo first",
+                               node->line, node->column);
+                    }
                     node->resolvedTypeName = leftTypeName;
                     return NodeType::POINTER;
                 }
                 if (node->value == "-" && leftIsPointer && rightIsPointer && leftTypeName == rightTypeName) {
+                    if (isExprNullable(leftNode) || isExprNullable(rightNode)) {
+                        expect("Compile Error: pointer arithmetic requires non-nullable pointers; check them against nulo first",
+                               node->line, node->column);
+                    }
                     node->resolvedTypeName = "long";
                     return NodeType::NUMBER_LONG;
                 }
@@ -301,12 +323,17 @@ NodeType SemanticAnalyzer::inferType(const ASTNode* node) {
             return NodeType::NULO;
 
         case NodeType::ARRAY_ACCESS: {
+            visitArrayAccess(node);
             const ASTNode* arrayExpr = node->children[0].get();
             if (arrayExpr->type == NodeType::IDENTIFIER) {
                 SymbolInfo* info = symbolTable.lookup(arrayExpr->value);
                 if (info && info->isArray) {
                     node->resolvedTypeName = info->elementType;
                     return mapStringToNodeType(info->elementType);
+                }
+                if (info && !info->isNullable && isSupportedPointerTypeName(info->type)) {
+                    node->resolvedTypeName = pointerElementTypeName(info->type);
+                    return mapStringToNodeType(node->resolvedTypeName);
                 }
             }
             return NodeType::BOND;
@@ -788,10 +815,13 @@ void SemanticAnalyzer::visitArrayAccess(const ASTNode* node) {
             expect("Compile Error: variable '" + arrayName + "' is not declared in this scope", arrayExpr->line, arrayExpr->column);
             return;
         }
-        if (!info->isArray) {
+        const bool isPointerArray = isSupportedPointerTypeName(info->type);
+        if (!info->isArray && (!isPointerArray || info->isNullable)) {
             expect("Compile Error: variable '" + arrayName + "' is not an array", arrayExpr->line, arrayExpr->column);
             return;
         }
+        arrayExpr->resolvedTypeName = info->type;
+        node->resolvedTypeName = info->isArray ? info->elementType : pointerElementTypeName(info->type);
     } else {
         expect("Compile Error: array access requires a variable name", arrayExpr->line, arrayExpr->column);
         return;
@@ -812,7 +842,7 @@ void SemanticAnalyzer::visitArrayAccess(const ASTNode* node) {
         try {
             int idx = std::stoi(indexExpr->value);
             SymbolInfo* info = symbolTable.lookup(arrayName);
-            if (info && info->arraySize > 0) {
+            if (info && info->isArray && info->arraySize > 0) {
                 if (idx < 0 || idx >= info->arraySize) {
                     warn("Array index " + std::to_string(idx) + " is out of bounds for array '" +
                          arrayName + "' of size " + std::to_string(info->arraySize),

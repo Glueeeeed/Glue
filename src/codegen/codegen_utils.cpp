@@ -196,10 +196,26 @@ void CodeGenerator::visitArrayElementAssignment(const ASTNode *target, const AST
     }
 
     llvm::Type *allocType = var->pointer->getAllocatedType();
-
-    emitBoundsCheck(indexVal, allocType);
-
-    llvm::Value *gepPtr = builder.CreateGEP(allocType, var->pointer, {builder.getInt32(0), indexVal}, "arr.gep");
+    llvm::Value *gepPtr = nullptr;
+    llvm::Type *elementType = nullptr;
+    if (allocType->isArrayTy()) {
+        emitBoundsCheck(indexVal, allocType);
+        auto *arrayType = llvm::cast<llvm::ArrayType>(allocType);
+        elementType = arrayType->getElementType();
+        gepPtr = builder.CreateGEP(allocType, var->pointer, {builder.getInt32(0), indexVal}, "arr.gep");
+    } else {
+        const std::string pointerType = arrayNode->resolvedTypeName;
+        if (!isPointerTypeName(pointerType)) {
+            expect("Compile Error: indexed value is not an array or pointer");
+            return;
+        }
+        elementType = getLLVMType(pointerElementTypeName(pointerType));
+        llvm::Value *basePointer = builder.CreateLoad(allocType, var->pointer, arrayName + ".data");
+        if (basePointer->getType()->isStructTy()) {
+            basePointer = builder.CreateExtractValue(basePointer, 1, "ptr.arr.data");
+        }
+        gepPtr = builder.CreateGEP(elementType, basePointer, indexVal, "ptr.arr.gep");
+    }
 
     llvm::Value *val = visitExpression(value);
     if (!val) return;
@@ -208,6 +224,9 @@ void CodeGenerator::visitArrayElementAssignment(const ASTNode *target, const AST
         val = builder.CreateExtractValue(val, 1, "unboxed_val");
     }
 
+    if (val->getType() != elementType && val->getType()->isIntegerTy() && elementType->isIntegerTy()) {
+        val = builder.CreateIntCast(val, elementType, true, "array.value.cast");
+    }
     builder.CreateStore(val, gepPtr);
 }
 
@@ -575,10 +594,8 @@ llvm::Value *CodeGenerator::binaryExpressionComparison(const ASTNode *node) {
 
         if (isRightNulo || isLeftNulo) {
             const ASTNode *targetNode = isRightNulo ? leftNode : rightNode;
-            namedValuesStruct *var = lookupNamedValue(targetNode->value);
-
-            if (var && var->isNullable) {
-                llvm::Value *structVal = builder.CreateLoad(var->pointer->getAllocatedType(), var->pointer);
+            llvm::Value *structVal = visitExpression(targetNode);
+            if (structVal && structVal->getType()->isStructTy()) {
                 llvm::Value *hasVal = builder.CreateExtractValue(structVal, 0, "has_val");
                 return (node->value == "!=") ? hasVal : builder.CreateNot(hasVal, "is_nulo");
             }

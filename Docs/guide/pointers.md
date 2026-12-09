@@ -51,6 +51,24 @@ long distance = finish - start; // 3
 
 Pointers can also be compared for equality with `==` and `!=`.
 
+## Nullable Pointers
+
+Use `NuloPtr<T>` when a pointer may have no value. A nullable pointer can be initialized or assigned to `nulo`, and compared with `nulo` using `==` or `!=`:
+
+```c
+int value = 10;
+NuloPtr<int> pointer = nulo;
+pointer = &value;
+
+if (pointer != nulo) {
+    int copy = *pointer; // The null check narrows pointer to Ptr<int> here
+}
+```
+
+Do not dereference a `NuloPtr<T>` before checking it. Dereference is only allowed after narrowing the pointer to a non-null value, for example with `if (pointer != nulo)`. The check protects against dereferencing `nulo`.
+
+Function overloading cannot distinguish signatures based only on nullability. For example, you cannot overload `func` with `int` and `int?` parameters, or with `Ptr<int>` and `NuloPtr<int>` parameters; use different function names or another distinguishing parameter type instead.
+
 ## Passing and Returning Pointers
 
 Pointers can be used as function parameters and return values. The type must match exactly:
@@ -102,6 +120,53 @@ void set_value(int32_t *value) {
 ```
 
 For `Ptr<string>`, the C parameter is `char **`, because Glue strings are represented as `char *`; for `Ptr<Ptr<int>>`, use `int32_t **`. Use C types with matching width and representation for numeric values, such as `int8_t *`, `int16_t *`, `int32_t *`, and `int64_t *` for Glue's integer types.
+
+### Passing Nullable Pointers to C
+
+`NuloPtr<T>` crosses the C boundary as a pointer to a nullable-value structure, not as a raw `T *`. Define a matching structure in C and declare the Glue parameter with `NuloPtr<T>`:
+
+```c
+#include <stddef.h>
+#include <stdint.h>
+
+typedef struct {
+    uint8_t has_value;
+    void *value;
+    const char *reason;
+} GlueNullablePtr;
+
+void inspect_pointer(const GlueNullablePtr *pointer) {
+    if (pointer == NULL || !pointer->has_value) {
+        return; // Glue value was nulo
+    }
+
+    int32_t *value = (int32_t *)pointer->value;
+    *value = 42;
+}
+```
+
+```c
+externo func void inspect_pointer(NuloPtr<int> pointer);
+```
+
+Check `has_value` before using `value`. For `NuloPtr<int>`, `value` points to an `int32_t`; for `NuloPtr<string>`, it points to a Glue string variable, so cast it to `char **`. When `has_value` is nonzero, `value` must point to a valid object of the corresponding type.
+
+A nullable pointer returned from C uses a hidden output parameter at the start of the C function's parameter list. Reuse the `GlueNullablePtr` definition above:
+
+```c
+void find_pointer(GlueNullablePtr *result, int32_t key) {
+    static int32_t stored_value = 42;
+    result->has_value = key == 0 ? 0 : 1;
+    result->value = result->has_value ? &stored_value : NULL;
+    result->reason = "";
+}
+```
+
+```c
+externo func NuloPtr<int> find_pointer(int key);
+```
+
+The returned payload must remain valid while Glue may use the pointer; do not return the address of a local C variable. See [Nullable values in C `externo` functions](null-safety.md#nullable-values-in-c-externo-functions) for the shared nullable structure and return-value convention.
 
 ::: warning Warning
 

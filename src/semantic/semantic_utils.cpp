@@ -87,10 +87,9 @@ void SemanticAnalyzer::registerFunctionSignatures(const ASTNode* programNode) {
 
         auto validatePointerType = [&](const std::string& declaredType, int line, int column) {
             std::string baseType = declaredType;
-            bool isNullable = !baseType.empty() && baseType.back() == '?';
-            if (isNullable) baseType.pop_back();
-            if (baseType.starts_with("Ptr<") && (!isSupportedPointerTypeName(baseType) || isNullable)) {
-                expect("Compile Error: pointers must be non-nullable and point to a supported value type",
+            if (!baseType.empty() && baseType.back() == '?') baseType.pop_back();
+            if (baseType.starts_with("Ptr<") && !isSupportedPointerTypeName(baseType)) {
+                expect("Compile Error: pointers must point to a supported value type",
                        line, column);
             }
         };
@@ -119,7 +118,7 @@ void SemanticAnalyzer::registerFunctionSignatures(const ASTNode* programNode) {
                 if (overload.args == info.args) {
                     expect("Compile Error: function '" + funcName + "' is already declared with the same parameter types",
                            child->line, child->column);
-                }
+                    }
             }
         }
 
@@ -262,6 +261,9 @@ void SemanticAnalyzer::visitReturn(const ASTNode* node) {
             }
             NodeType retType = inferType(exprNode);
             bool retIsNullable = isExprNullable(exprNode);
+            const bool returningNuloPointer = exprNode->type == NodeType::NULO &&
+                                               isPointerTypeName(currentFunctionReturnType) &&
+                                               currentFunctionIsNullable;
 
             bool expectedIsInt = (currentFunctionReturnType == "byte" || currentFunctionReturnType == "small" ||
                                   currentFunctionReturnType == "int" || currentFunctionReturnType == "long");
@@ -269,14 +271,14 @@ void SemanticAnalyzer::visitReturn(const ASTNode* node) {
                                   retType == NodeType::NUMBER || retType == NodeType::NUMBER_LONG);
 
             if (!expectedIsInt || !inferredIsInt) {
-                if (isPointerTypeName(currentFunctionReturnType) &&
+                if (!returningNuloPointer && isPointerTypeName(currentFunctionReturnType) &&
                     (!isPointerTypeName(inferTypeName(exprNode)) ||
                      canonicalFunctionType(currentFunctionReturnType) != canonicalFunctionType(inferTypeName(exprNode)))) {
                     expect("Compile Error: Function '" + currentFunctionName + "' with return type '" +
                            currentFunctionReturnType + "' cannot return value of type '" +
                            inferTypeName(exprNode) + "'", node->line, node->column);
                 }
-                if (!isCompatible(currentFunctionReturnType, retType)) {
+                if (!returningNuloPointer && !isCompatible(currentFunctionReturnType, retType)) {
                     expect("Compile Error: Function '" + currentFunctionName + "' with return type '" + currentFunctionReturnType + "' cannot return value of type '" + inferTypeName(exprNode) + "'", node->line, node->column);
                 }
             } else if (expectedIsInt && inferredIsInt) {
@@ -451,9 +453,12 @@ std::vector<ViableOverload> SemanticAnalyzer::findViableOverloads(const ASTNode*
             const bool expectedNullable = i < overload.argsNullable.size() && overload.argsNullable[i];
 
             if (isPointerTypeName(expectedType) || inferredType == NodeType::POINTER) {
-                if (!isPointerTypeName(expectedType) || inferredType != NodeType::POINTER ||
-                    canonicalFunctionType(expectedType) != canonicalFunctionType(inferTypeName(argNode)) ||
-                    (!expectedNullable && argIsNullable)) {
+                if (argNode->type == NodeType::NULO) {
+                    if (isPointerTypeName(expectedType) && expectedNullable) continue;
+                    matches = false;
+                    break;
+                }
+                if (!isPointerTypeName(expectedType) || inferredType != NodeType::POINTER || canonicalFunctionType(expectedType) != canonicalFunctionType(inferTypeName(argNode)) || (expectedNullable != argIsNullable)) {
                     matches = false;
                     break;
                 }
@@ -555,14 +560,18 @@ void SemanticAnalyzer::visitArrayElementAssignment(const ASTNode* target, const 
             expect("Compile Error: variable '" + arrayName + "' is not declared in this scope", arrayExpr->line, arrayExpr->column);
             return;
         }
-        if (!info->isArray) {
+        const bool isPointerArray = isSupportedPointerTypeName(info->type);
+        if (!info->isArray && (!isPointerArray || info->isNullable)) {
             expect("Compile Error: variable '" + arrayName + "' is not an array", arrayExpr->line, arrayExpr->column);
             return;
         }
-        if (info->isConst) {
+        if (info->isArray && info->isConst) {
             expect("Compile Error: cannot assign to array '" + arrayName + "' because it is a constant", value->line, value->column);
             return;
         }
+        arrayExpr->resolvedTypeName = info->type;
+        const std::string elementType = info->isArray ? info->elementType : pointerElementTypeName(info->type);
+        target->resolvedTypeName = elementType;
         NodeType indexType = inferType(indexExpr);
         bool indexIsNumeric = (indexType == NodeType::NUMBER || indexType == NodeType::NUMBER_BYTE ||
                                indexType == NodeType::NUMBER_SMALL || indexType == NodeType::NUMBER_LONG);
@@ -571,9 +580,9 @@ void SemanticAnalyzer::visitArrayElementAssignment(const ASTNode* target, const 
             return;
         }
         NodeType valueType = inferType(value);
-        if (!isCompatible(info->elementType, valueType)) {
+        if (!isCompatible(elementType, valueType)) {
             expect("Compile Error: cannot assign " + nodeTypeToString(valueType) +
-                   " to array element of type '" + info->elementType + "'", value->line, value->column);
+                   " to array element of type '" + elementType + "'", value->line, value->column);
         }
     }
 }
@@ -608,8 +617,10 @@ void SemanticAnalyzer::visitVariableAssignment(const ASTNode *target, const ASTN
 
     bool compatibleType = isCompatible(info->type, valueType);
     if (isPointerTypeName(info->type) || valueType == NodeType::POINTER) {
-        compatibleType = isPointerTypeName(info->type) && valueType == NodeType::POINTER &&
-                         canonicalFunctionType(info->type) == canonicalFunctionType(inferTypeName(value));
+        compatibleType = isPointerTypeName(info->type) &&
+                         ((valueType == NodeType::POINTER &&
+                           canonicalFunctionType(info->type) == canonicalFunctionType(inferTypeName(value))) ||
+                          value->type == NodeType::NULO);
     }
 
     if (!compatibleType) {
