@@ -189,7 +189,10 @@ void CodeGenerator::declareFunctions(const ASTNode *root) {
 
         if (!module->getFunction(funcName)) {
             llvm::Function::Create(
-                funcType, child->isPrivate ? llvm::Function::InternalLinkage : llvm::Function::ExternalLinkage,
+                funcType,
+                child->type == NodeType::FUNCTION_DECLARATION && child->isPrivate
+                    ? llvm::Function::InternalLinkage
+                    : llvm::Function::ExternalLinkage,
                 funcName, module.get());
         }
     }

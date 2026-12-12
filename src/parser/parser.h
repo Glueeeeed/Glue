@@ -35,7 +35,7 @@ class Parser {
         std::unique_ptr<ASTNode>  parseDeclaration();
         void parseArgument();
         void parseFunctionDeclaration(bool isPrivate = false);
-        void parseExternalFunctionDeclaration(bool isPrivate = false);
+        void parseExternalFunctionDeclaration(bool isPrivate = true);
         void parseBreakStatement(ASTNode* parentBlock, const Token& token);
         void parseContinueStatement(ASTNode* parentBlock, const Token& token);
         void parseImportStatement();

@@ -116,11 +116,6 @@ void SemanticAnalyzer::registerFunctionSignatures(const ASTNode* programNode) {
                    child->line, child->column);
         }
 
-        if (info.isExternalFunction && info.isPrivate) {
-            expect("Compile error: externo function is private by default");
-        }
-
-
         std::vector<SymbolInfo>* overloads = symbolTable.lookupFunctionOverloads(funcName);
         if (overloads) {
             if (funcName == "main" || funcName == "Main") {
