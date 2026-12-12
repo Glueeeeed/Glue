@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <iostream>
 #include <string>
+#include <vector>
 #include "codegen/codegen.h"
 #include "llvm/IR/LLVMContext.h"
 #include "session/CompilationSession.h"
@@ -15,6 +16,7 @@ struct CompileOptions {
     bool jit = false;
     bool debug = false;
     bool printAST = false;
+    std::vector<std::string> linkArgs;
     enum { O0 , O1 , O2, O3, Os, Oz } optLevel = O2;
     std::string optimization = "-O2";
     std::string outputBin = "glue_program";
@@ -37,12 +39,14 @@ void printHelp(const char* progName) {
     "  --jit      Compile and run file using JIT\n"
     "  --o <0|1|2|3|s|z>  Optimization level\n"
     "  --output,  Compiled program name\n"
+    "  --link-arg <argument>  Pass an argument to the native linker (repeatable)\n"
     "\n"
     "Usages:\n"
     "  " << progName << " program.glue       \n"
     "  " << progName << " program.glue --run -o2   \n"
     "  " << progName << " program.glue --jit  \n"
-    "  " << progName << " program.glue --output app --run \n";
+    "  " << progName << " program.glue --output app --run \n"
+    "  " << progName << " program.glue --link-arg -lsodium \n";
 
     std::cout << " \n Glue version: " << comp.GLUE_VERSION << "\n";
     std::cout << " Created by Glueeed" "\n";
@@ -103,6 +107,13 @@ CompileOptions parseArgs(int argc, char* argv[]) {
             }
             opts.outputBin = argv[++i];
         }
+        else if (arg == "--link-arg") {
+            if (i + 1 >= argc) {
+                std::cerr << "Error: option '" << arg << "' requires an argument\n";
+                exit(1);
+            }
+            opts.linkArgs.emplace_back(argv[++i]);
+        }
         else if (arg == "--help" || arg == "-h") {
             printHelp(argv[0]);
             exit(0);
@@ -128,6 +139,10 @@ int main(int argc, char* argv[]) {
         printHelp(argv[0]);
         return 1;
     }
+    if (opts.jit && !opts.linkArgs.empty()) {
+        std::cerr << "Error: --link-arg is only supported for native compilation, not --jit\n";
+        return 1;
+    }
 
     CompilationSession session(opts.inputFile);
     try {
@@ -147,7 +162,7 @@ int main(int argc, char* argv[]) {
         if (opts.jit) {
             session.runJit();
         } else {
-            session.compileAndRun(opts.outputBin, opts.run, opts.optimization);
+            session.compileAndRun(opts.outputBin, opts.run, opts.optimization, opts.linkArgs);
         }
     } catch (const std::exception& e) {
         const std::string message = e.what();

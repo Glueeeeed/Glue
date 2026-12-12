@@ -196,7 +196,8 @@ public:
     }
 
     void compileAndRun(const std::string& outputBin = "glue_program", bool execute = false,
-                       const std::string& optimization = "-O2") {
+                       const std::string& optimization = "-O2",
+                       const std::vector<std::string>& linkArgs = {}) {
         if (!codegenComplete_) {
             throw std::logic_error("Generate code before compiling the program");
         }
@@ -216,7 +217,7 @@ public:
             }
         }
 
-        codeGenerator_.compileAndRun(outputBin, execute, optimization, cSourceFiles);
+        codeGenerator_.compileAndRun(outputBin, execute, optimization, cSourceFiles, linkArgs);
     }
 
     void runJit() {

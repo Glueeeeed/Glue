@@ -119,7 +119,8 @@ public:
 
 
     void compileAndRun(const std::string& outputBin = "glue_program", bool execute = false,
-                       std::string optimization = "-O2", const std::vector<std::string>& linkCFiles = {});
+                       std::string optimization = "-O2", const std::vector<std::string>& linkCFiles = {},
+                       const std::vector<std::string>& linkArgs = {});
     void runJit();
 
     void save();

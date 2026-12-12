@@ -73,3 +73,11 @@ func int main() {
 ```
 
 This file-level visibility rule does not change the external ABI: `nativeDouble` still refers to an externally linked implementation, such as a function supplied by a linked C source file.
+
+Pass extra arguments to the native linker with the repeatable `--link-arg` compiler option. For example, link a program against `libsodium` with:
+
+```sh
+glue program.glue --link-arg -lsodium
+```
+
+For a library installed outside the linker's default search paths, pass its directory separately, for example `--link-arg -L/opt/sodium/lib`. Each option passes one argument to `clang`, so repeat it for additional flags. This option applies to native compilation and cannot be used with `--jit`.

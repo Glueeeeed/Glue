@@ -1198,7 +1198,8 @@ void CodeGenerator::saveIr(const std::string& filename) {
 }
 
 void CodeGenerator::compileAndRun(const std::string& outputBin, bool execute, std::string optimization,
-                                  const std::vector<std::string>& linkCFiles) {
+                                  const std::vector<std::string>& linkCFiles,
+                                  const std::vector<std::string>& linkArgs) {
     const std::string runtimePath = runtimeSourcePath(runtimeSourcePath_);
     saveIr("gir.ll");
 #if defined(_WIN32) || defined(_WIN64)
@@ -1209,6 +1210,7 @@ void CodeGenerator::compileAndRun(const std::string& outputBin, bool execute, st
 
     std::vector<std::string> compileArgs = {"clang", optimization, "gir.ll", runtimePath};
     compileArgs.insert(compileArgs.end(), linkCFiles.begin(), linkCFiles.end());
+    compileArgs.insert(compileArgs.end(), linkArgs.begin(), linkArgs.end());
 #if defined(__unix__) && !defined(__APPLE__)
     compileArgs.push_back("-lm");
 #endif
