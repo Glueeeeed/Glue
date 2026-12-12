@@ -46,7 +46,7 @@ func int main() {
 
 - **Arithmetic**: `+`, `-`, `*`, `/`
 - **Comparison**: `==`, `!=`, `<`, `<=`, `>`, `>=`
-- **Logical**: `and`, `or`, `!`, `&&`, `||`
+- **Logical**: `!`, `&&`, `||`
 - **Grouping**: Parentheses `(` `)`
 
 ### Operator Precedence
@@ -55,8 +55,8 @@ Evaluation follows standard algebraic and boolean rules:
 2. Multiplicative: `*`, `/`
 3. Additive: `+`, `-`
 4. Relational / Comparison: `==`, `!=`, `<`, `<=`, `>`, `>=`
-5. Logical AND: `and`, `&&`
-6. Logical OR: `or`, `||`
+5. Logical AND: `&&`
+6. Logical OR: `||`
 
 ::: tip Automatic Type Promotion
 Glue automatically promotes mixed numerical operations so that the result always uses the wider (higher-priority) type.

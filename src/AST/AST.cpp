@@ -6,55 +6,55 @@ void AST::startProgramTree() {
 }
 
 std::unique_ptr<ASTNode> AST::makeString(const std::string& value, int line, int column) {
-    return std::make_unique<ASTNode>(NodeType::TOKEN_STRING, value, false, false, false, false, line, column);
+    return std::make_unique<ASTNode>(NodeType::TOKEN_STRING, value, false, false, false, false, false,line, column);
 }
 
 std::unique_ptr<ASTNode> AST::makeByte(const std::string& value1, int line, int column) {
-    return std::make_unique<ASTNode>(NodeType::NUMBER_BYTE, value1, false, false, false, false, line, column);
+    return std::make_unique<ASTNode>(NodeType::NUMBER_BYTE, value1, false, false, false, false, false,line, column);
 }
 
 std::unique_ptr<ASTNode> AST::makeSmall(const std::string& value1, int line, int column) {
-    return std::make_unique<ASTNode>(NodeType::NUMBER_SMALL, value1, false, false, false, false, line, column);
+    return std::make_unique<ASTNode>(NodeType::NUMBER_SMALL, value1, false, false, false, false, false,line, column);
 }
 
 std::unique_ptr<ASTNode> AST::makeNumber(const std::string& value1, int line, int column) {
-    return std::make_unique<ASTNode>(NodeType::NUMBER, value1, false, false, false, false, line, column);
+    return std::make_unique<ASTNode>(NodeType::NUMBER, value1, false, false, false, false, false,line, column);
 }
 
 std::unique_ptr<ASTNode> AST::makeLong(const std::string& value1, int line, int column) {
-    return std::make_unique<ASTNode>(NodeType::NUMBER_LONG, value1, false, false, false, false, line, column);
+    return std::make_unique<ASTNode>(NodeType::NUMBER_LONG, value1, false, false, false, false, false,line, column);
 }
 
 
 std::unique_ptr<ASTNode> AST::makeDouble(const std::string& value1, int line, int column) {
-    return std::make_unique<ASTNode>(NodeType::NUMBER_DOUBLE, value1, false, false, false, false, line, column);
+    return std::make_unique<ASTNode>(NodeType::NUMBER_DOUBLE, value1, false, false, false, false, false,line, column);
 }
 
 std::unique_ptr<ASTNode> AST::makeBool(const std::string& value1, int line, int column) {
-    return std::make_unique<ASTNode>(NodeType::BOOLEAN, value1, false, false, false, false,line, column);
+    return std::make_unique<ASTNode>(NodeType::BOOLEAN, value1, false, false, false, false,false,line, column);
 }
 std::unique_ptr<ASTNode> AST::makeFloat(const std::string& value1, int line, int column) {
-    return std::make_unique<ASTNode>(NodeType::NUMBER_FLOAT, value1, false, false, false, false,line, column);
+    return std::make_unique<ASTNode>(NodeType::NUMBER_FLOAT, value1, false, false, false, false,false,line, column);
 }
 
 std::unique_ptr<ASTNode> AST::makeIdentifier(const std::string& name, int line, int column) {
-    return std::make_unique<ASTNode>(NodeType::IDENTIFIER, name, false, false, false, false,line, column);
+    return std::make_unique<ASTNode>(NodeType::IDENTIFIER, name, false, false, false, false,false,line, column);
 }
 
 
 std::unique_ptr<ASTNode> AST::makeDeclaration(const std::string& name, bool isConst, bool stickyUsed, bool isSticky, bool isNullable, int line, int column ) {
-    return std::make_unique<ASTNode>(NodeType::IDENTIFIER, name, isConst, isSticky, stickyUsed, isNullable,line, column);
+    return std::make_unique<ASTNode>(NodeType::IDENTIFIER, name, isConst, isSticky, stickyUsed, isNullable,false,line, column);
 }
 
 std::unique_ptr<ASTNode> AST::makeBinaryOp(const std::string& op, std::unique_ptr<ASTNode> left, std::unique_ptr<ASTNode> right, int line, int column) {
-    auto node = std::make_unique<ASTNode>(NodeType::BINARY_OPERATION, op, false, false, false, false, line, column);
+    auto node = std::make_unique<ASTNode>(NodeType::BINARY_OPERATION, op, false, false, false, false,false, line, column);
     node->children.push_back(std::move(left));
     node->children.push_back(std::move(right));
     return node;
 }
 
 std::unique_ptr<ASTNode> AST::makeUnaryOp(NodeType type, std::unique_ptr<ASTNode> operand, int line, int column) {
-    auto node = std::make_unique<ASTNode>(type, "", false, false, false, false, line, column);
+    auto node = std::make_unique<ASTNode>(type, "", false, false, false, false,false, line, column);
     node->children.push_back(std::move(operand));
     return node;
 }
@@ -80,11 +80,11 @@ std::unique_ptr<ASTNode> AST::makeArrayAccess(std::unique_ptr<ASTNode> array, st
 
 
 std::unique_ptr<ASTNode> AST::makeType(const std::string &name, int line, int column) {
-    return std::make_unique<ASTNode>(NodeType::TYPE, name, false, false, false, false,line, column);
+    return std::make_unique<ASTNode>(NodeType::TYPE, name, false, false, false, false,false,line, column);
 }
 
 std::unique_ptr<ASTNode> AST::makeNulo(const std::string& name, int line, int column) {
-    return std::make_unique<ASTNode>(NodeType::NULO, name, false, false, false,  true,line, column);
+    return std::make_unique<ASTNode>(NodeType::NULO, name, false, false, false,  true,false,line, column);
 }
 
 std::unique_ptr<ASTNode> AST::makeParameter(const std::string& name, const std::string& type) {
@@ -95,10 +95,8 @@ std::unique_ptr<ASTNode> AST::makeParameter(const std::string& name, const std::
 }
 
 std::unique_ptr<ASTNode> AST::makeNuloWithReason( const std::string& reason, int line, int column) {
-    return std::make_unique<ASTNode>(NodeType::NULO_WITH_REASON, reason, false, false, false,  true,line, column);
-
+    return std::make_unique<ASTNode>(NodeType::NULO_WITH_REASON, reason, false, false, false,  true,false,line, column);
 }
-
 
 void AST::addChild(std::unique_ptr<ASTNode> child) {
     root->children.push_back(std::move(child));
@@ -126,18 +124,19 @@ void AST::addDeclaration(const std::string& var, std::unique_ptr<ASTNode> expr, 
     addChild(std::move(assign));
 }
 
-void AST::addFunctionDefinition(std::string name, std::string returnType, std::unique_ptr<ASTNode> params, std::unique_ptr<ASTNode> body) {
-    auto func = std::make_unique<ASTNode>(NodeType::FUNCTION_DECLARATION, name);
+void AST::addFunctionDefinition(std::string name, bool isPrivate, std::string returnType, std::unique_ptr<ASTNode> params, std::unique_ptr<ASTNode> body) {
+    auto func = std::make_unique<ASTNode>(NodeType::FUNCTION_DECLARATION, name,
+                                          false, false, false, false, isPrivate);
     func->children.push_back(makeType(returnType));
     func->children.push_back(std::move(params));
     func->children.push_back(std::move(body));
     addChild(std::move(func));
 }
 
-void AST::addExternalFunctionDeclaration(std::string name, std::string returnType,
+void AST::addExternalFunctionDeclaration(std::string name, bool isPrivate, std::string returnType,
                                          std::unique_ptr<ASTNode> params, int line, int column) {
     auto func = std::make_unique<ASTNode>(NodeType::EXTERNAL_FUNCTION_DECLARATION, std::move(name),
-                                          false, false, false, false, line, column);
+                                          false, false, false, false, isPrivate, line, column);
     func->children.push_back(makeType(returnType, line, column));
     func->children.push_back(std::move(params));
     addChild(std::move(func));

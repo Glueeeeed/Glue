@@ -44,6 +44,7 @@ public:
 
     // utils
 
+    bool isCallableFromCurrentFile(const SymbolInfo& function) const;
     std::string nodeTypeToString(NodeType t);
     NodeType mapStringToNodeType(std::string_view typeStr) const;
     bool isExprNullable(const ASTNode* node);

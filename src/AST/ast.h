@@ -5,6 +5,7 @@
 #include <vector>
 #include <string>
 #include <string_view>
+#include <cstdint>
 
 
 enum class NodeType {
@@ -43,7 +44,7 @@ enum class NodeType {
     BINARY_OPERATION,
     POINTER,
     ADDRESS_OF,
-    DEREFERENCE
+    DEREFERENCE,
 };
 
 inline bool isPointerTypeName(std::string_view typeName) {
@@ -91,6 +92,40 @@ inline std::string mangleFunctionName(const std::string& name, const std::vector
     return mangled;
 }
 
+inline std::string manglePrivateFunctionName(std::string_view declarationFilePath,
+                                             std::string_view name,
+                                             const std::vector<std::string>& parameterTypes) {
+    std::uint64_t hash = 14695981039346656037ULL;
+    auto addByte = [&hash](unsigned char byte) {
+        hash ^= byte;
+        hash *= 1099511628211ULL;
+    };
+    auto addString = [&addByte](std::string_view value) {
+        std::uint64_t length = value.size();
+        for (int i = 0; i < 8; ++i) {
+            addByte(static_cast<unsigned char>(length & 0xff));
+            length >>= 8;
+        }
+        for (unsigned char byte : value) {
+            addByte(byte);
+        }
+    };
+
+    addString(declarationFilePath);
+    addString(name);
+    for (const std::string& parameterType : parameterTypes) {
+        addString(canonicalFunctionType(parameterType));
+    }
+
+    static constexpr char hexDigits[] = "0123456789abcdef";
+    std::string suffix(16, '0');
+    for (int i = 15; i >= 0; --i) {
+        suffix[i] = hexDigits[hash & 0xf];
+        hash >>= 4;
+    }
+    return "__glue_p_" + suffix;
+}
+
 struct ASTNode {
     mutable NodeType type;
     std::string value;
@@ -100,14 +135,13 @@ struct ASTNode {
     bool isNullable;
     int line;
     int column;
+    bool isPrivate;
     std::vector<std::unique_ptr<ASTNode>> children;
     mutable std::string resolvedFunctionName;
     mutable std::string resolvedTypeName;
 
-    explicit ASTNode(NodeType t, std::string v = "", bool isconst = false, bool IsSticky = false, bool StickyUsed = false, bool isNullable = false, int l = 0, int c = 0)
-        : type(t), isConst(isconst) , isSticky(IsSticky), stickyUsed(StickyUsed) , isNullable(isNullable), value(std::move(v)), line(l), column(c) {}
-
-
+    explicit ASTNode(NodeType t, std::string v = "", bool isconst = false, bool IsSticky = false, bool StickyUsed = false, bool isNullable = false, bool isPrivate = false, int l = 0, int c = 0)
+        : type(t), isConst(isconst) , isSticky(IsSticky), stickyUsed(StickyUsed) , isNullable(isNullable), isPrivate(isPrivate), value(std::move(v)), line(l), column(c) {}
 };
 
 class AST {
@@ -140,9 +174,10 @@ class AST {
     void addChild(std::unique_ptr<ASTNode> child);
     void addAssignment(const std::string& var, std::unique_ptr<ASTNode> expr, int line = 0, int column = 0);
     void addDeclaration(const std::string& var, std::unique_ptr<ASTNode> expr, std::string type,  bool isConst = false, bool stickyUsed = false, bool isSticky = false, bool isNullable = false, int line = 0, int column = 0);
-    void addFunctionDefinition(std::string name, std::string returnType, std::unique_ptr<ASTNode> params, std::unique_ptr<ASTNode> body);
-    void addExternalFunctionDeclaration(std::string name, std::string returnType,
-                                        std::unique_ptr<ASTNode> params, int line = 0, int column = 0);void addFunctionArgument(std::unique_ptr<ASTNode> arg);
+    void addFunctionDefinition(std::string name, bool isPrivate, std::string returnType, std::unique_ptr<ASTNode> params, std::unique_ptr<ASTNode> body);
+    void addExternalFunctionDeclaration(std::string name, bool isPrivate, std::string returnType,
+                                        std::unique_ptr<ASTNode> params, int line = 0, int column = 0);
+    void addFunctionArgument(std::unique_ptr<ASTNode> arg);
     void addImport(std::string import);
     std::unique_ptr<ASTNode>  addArrayDeclaration(std::unique_ptr<ASTNode> arrayType, const std::string& name, std::unique_ptr<ASTNode> literals, int line = 0, int column = 0);
 

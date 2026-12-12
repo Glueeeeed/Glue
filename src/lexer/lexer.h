@@ -39,9 +39,8 @@ std::vector<Token> lexer(const char* input);
 
 static const std::unordered_map<std::string, TokenType> KEYWORDS = {
     {"fin", TokenType::KEYWORD},
+    {"privado", TokenType::KEYWORD},
     {"sigue", TokenType::KEYWORD},
-    {"and", TokenType::AND},
-    {"or", TokenType::OR},
     {"shout", TokenType::KEYWORD},
     {"shin", TokenType::KEYWORD},
     {"func", TokenType::KEYWORD},

@@ -14,12 +14,17 @@ void Parser::parse() {
         Token cToken = currentToken();
         Token nToken = peekToken();
 
-        if (cToken.type == TokenType::KEYWORD && cToken.value == "import") {
+        bool isImport = cToken.type == TokenType::KEYWORD && cToken.value == "import";
+        bool isExternalFunction = cToken.type == TokenType::KEYWORD && cToken.value == "externo";
+        bool isFunction = cToken.type == TokenType::KEYWORD && cToken.value == "func";
+        bool isPrivateFunction = cToken.type == TokenType::KEYWORD && cToken.value == "privado";
+
+        if (isImport) {
             parseImportStatement();
-        } else if (cToken.type == TokenType::KEYWORD && cToken.value == "externo") {
+        } else if (isExternalFunction) {
             parseExternalFunctionDeclaration();
-        } else if (cToken.type == TokenType::KEYWORD && cToken.value == "func") {
-            parseFunctionDeclaration();
+        } else if (isFunction || isPrivateFunction) {
+            parseFunctionDeclaration(isPrivateFunction);
         } else if (cToken.type == TokenType::UNKNOWN) {
             expect("Syntax Error: unexpected token '" + cToken.value + "'", cToken.filePath, cToken.line, cToken.column);
         } else {
@@ -70,8 +75,17 @@ std::unique_ptr<ASTNode> Parser::parseArrayDeclaration(const std::string& type) 
 }
 
 
-void Parser::parseFunctionDeclaration() {
-
+void Parser::parseFunctionDeclaration(bool isPrivate) {
+    if (isPrivate) {
+        nextToken();
+        if (currentToken().type != TokenType::KEYWORD || currentToken().value != "func") {
+            expect("Syntax Error: expected 'func' after 'privado'", currentToken().filePath,
+                   currentToken().line, currentToken().column);
+        }
+    } else if (currentToken().type != TokenType::KEYWORD || currentToken().value != "func") {
+        expect("Syntax Error: expected 'func'", currentToken().filePath, currentToken().line,
+               currentToken().column);
+    }
     nextToken();
     std::pair<std::string, std::string> funcHeader = parseFunctionHeader();
     std::string returnType = funcHeader.first;
@@ -100,10 +114,10 @@ void Parser::parseFunctionDeclaration() {
         paramsNode->children.push_back(ast.makeParameter(pName, pType));
     }
 
-    ast.addFunctionDefinition(funcName, returnType, std::move(paramsNode), std::move(body));
+    ast.addFunctionDefinition(funcName, isPrivate, returnType, std::move(paramsNode), std::move(body));
 }
 
-void Parser::parseExternalFunctionDeclaration() {
+void Parser::parseExternalFunctionDeclaration(bool isPrivate) {
     nextToken();
     if (currentToken().type != TokenType::KEYWORD || currentToken().value != "func") {
         expect("Syntax Error: expected 'func' after 'externo'", currentToken().filePath,
@@ -125,7 +139,7 @@ void Parser::parseExternalFunctionDeclaration() {
         paramsNode->children.push_back(ast.makeParameter(paramName, paramType));
     }
 
-    ast.addExternalFunctionDeclaration(funcName, returnType, std::move(paramsNode),
+    ast.addExternalFunctionDeclaration(funcName, isPrivate, returnType, std::move(paramsNode),
                                        nameToken.line, nameToken.column);
 }
 

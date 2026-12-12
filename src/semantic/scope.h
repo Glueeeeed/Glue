@@ -13,10 +13,12 @@ struct SymbolInfo {
     bool isSticky = false;
     bool isNullable = false;
     bool isExternalFunction = false;
+    bool isPrivate = false;
     std::string value;
     mutable bool stickyUsed = false;
     bool isArray = false;
     std::string elementType;
+    std::string declarationFilePath;
     int arraySize = 0;
 };
 

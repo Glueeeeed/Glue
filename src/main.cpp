@@ -21,7 +21,7 @@ struct CompileOptions {
 };
 
 struct Compiler {
-    string GLUE_VERSION = "0.2.0";
+    string GLUE_VERSION = "0.3.0";
 };
 
 

@@ -55,6 +55,8 @@ SymbolInfo SemanticAnalyzer::buildFunctionSymbol(const ASTNode* node) {
     info.type = returnType;
     info.isNullable = returnIsNullable;
     info.isExternalFunction = node->type == NodeType::EXTERNAL_FUNCTION_DECLARATION;
+    info.isPrivate = node->isPrivate;
+    info.declarationFilePath = currentFilePath;
 
     const ASTNode* paramsNode = (node->children.size() > 1) ? node->children[1].get() : nullptr;
     if (paramsNode) {
@@ -70,6 +72,10 @@ SymbolInfo SemanticAnalyzer::buildFunctionSymbol(const ASTNode* node) {
         }
     }
     return info;
+}
+
+bool SemanticAnalyzer::isCallableFromCurrentFile(const SymbolInfo& function) const {
+    return !function.isPrivate || function.declarationFilePath == currentFilePath;
 }
 
 void SemanticAnalyzer::registerFunctionSignatures(const ASTNode* programNode) {
@@ -105,6 +111,16 @@ void SemanticAnalyzer::registerFunctionSignatures(const ASTNode* programNode) {
         const std::string& funcName = child->value;
         SymbolInfo info = buildFunctionSymbol(child.get());
 
+        if (info.isPrivate && (funcName == "main" || funcName == "Main")) {
+            expect("Compile Error: program entry function 'main' cannot be private",
+                   child->line, child->column);
+        }
+
+        if (info.isExternalFunction && info.isPrivate) {
+            expect("Compile error: externo function is private by default");
+        }
+
+
         std::vector<SymbolInfo>* overloads = symbolTable.lookupFunctionOverloads(funcName);
         if (overloads) {
             if (funcName == "main" || funcName == "Main") {
@@ -115,10 +131,21 @@ void SemanticAnalyzer::registerFunctionSignatures(const ASTNode* programNode) {
                        child->line, child->column);
             }
             for (const SymbolInfo& overload : *overloads) {
-                if (overload.args == info.args) {
-                    expect("Compile Error: function '" + funcName + "' is already declared with the same parameter types",
-                           child->line, child->column);
-                    }
+                if (overload.args != info.args) {
+                    continue;
+                }
+
+                const bool sameSignaturePrivateFunctionsInDifferentFiles =
+                    info.isPrivate && overload.isPrivate &&
+                    info.declarationFilePath != overload.declarationFilePath;
+
+                if (sameSignaturePrivateFunctionsInDifferentFiles) {
+                    continue;
+                }
+
+                expect("Compile Error: function '" + funcName +
+                           "' is already declared with the same parameter types",
+                       child->line, child->column);
             }
         }
 

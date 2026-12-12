@@ -116,7 +116,9 @@ llvm::FunctionType *CodeGenerator::buildLLVMFunctionType(const ASTNode *node, st
                 parameterTypeNames.push_back(param->children[1]->value);
             }
         }
-        outFuncName = mangleFunctionName(sourceName, parameterTypeNames);
+        outFuncName = node->isPrivate
+                          ? manglePrivateFunctionName(currentFilePath, sourceName, parameterTypeNames)
+                          : mangleFunctionName(sourceName, parameterTypeNames);
     }
 
     std::string returnTypeName = (!node->children.empty() && node->children[0]->type == NodeType::TYPE)
@@ -187,7 +189,8 @@ void CodeGenerator::declareFunctions(const ASTNode *root) {
 
         if (!module->getFunction(funcName)) {
             llvm::Function::Create(
-                funcType, llvm::Function::ExternalLinkage, funcName, module.get());
+                funcType, child->isPrivate ? llvm::Function::InternalLinkage : llvm::Function::ExternalLinkage,
+                funcName, module.get());
         }
     }
 }
@@ -264,7 +267,8 @@ void CodeGenerator::generate(const ASTNode *node) {
             llvm::Function *func = module->getFunction(funcName);
             if (!func) {
                 func = llvm::Function::Create(
-                    funcType, llvm::Function::ExternalLinkage, funcName, module.get());
+                    funcType, node->isPrivate ? llvm::Function::InternalLinkage : llvm::Function::ExternalLinkage,
+                    funcName, module.get());
             }
 
             currentFunction = func;
@@ -303,7 +307,8 @@ void CodeGenerator::generate(const ASTNode *node) {
             exitScope();
 
             if (funcName == "main") {
-                if (auto *existingTerm = builder.GetInsertBlock()->getTerminator()) {
+                if (builder.GetInsertBlock()->hasTerminator()) {
+                    auto *existingTerm = builder.GetInsertBlock()->getTerminator();
                     existingTerm->eraseFromParent();
                 }
 
@@ -337,7 +342,7 @@ void CodeGenerator::generate(const ASTNode *node) {
                 llvm::Value *retValFinal = builder.CreateLoad(builder.getInt32Ty(), this->returnValue, "retValFinal");
                 builder.CreateRet(retValFinal);
             } else {
-                if (!builder.GetInsertBlock()->getTerminator()) {
+                if (!builder.GetInsertBlock()->hasTerminator()) {
                     if (currentFunction->getReturnType()->isVoidTy()) {
                         builder.CreateRetVoid();
                     } else if (currentFunction->getReturnType()->isStructTy()) {
@@ -487,7 +492,7 @@ void CodeGenerator::visitIfStatement(const ASTNode *node) {
 
     builder.SetInsertPoint(thenBB);
     generate(node->children[1].get());
-    if (!builder.GetInsertBlock()->getTerminator()) {
+    if (!builder.GetInsertBlock()->hasTerminator()) {
         builder.CreateBr(mergeBB);
     }
 
@@ -495,7 +500,7 @@ void CodeGenerator::visitIfStatement(const ASTNode *node) {
         func->insert(func->end(), elseBB);
         builder.SetInsertPoint(elseBB);
         generate(node->children[2].get());
-        if (!builder.GetInsertBlock()->getTerminator()) {
+        if (!builder.GetInsertBlock()->hasTerminator()) {
             builder.CreateBr(mergeBB);
         }
     }
@@ -537,7 +542,7 @@ void CodeGenerator::visitWhileStatement(const ASTNode *node) {
     generate(node->children[1].get());
     loopStack.pop_back();
 
-    if (!builder.GetInsertBlock()->getTerminator()) {
+    if (!builder.GetInsertBlock()->hasTerminator()) {
         builder.CreateBr(condBB);
     }
 

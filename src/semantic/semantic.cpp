@@ -568,7 +568,6 @@ SymbolInfo* SemanticAnalyzer::visitFunctionCall(const ASTNode* node) {
     std::string funcName = node->value;
     node->resolvedFunctionName.clear();
 
-
     if (funcName == "shout") {
         for (const auto& argument : node->children) {
             if (inferType(argument.get()) == NodeType::POINTER) {
@@ -592,6 +591,18 @@ SymbolInfo* SemanticAnalyzer::visitFunctionCall(const ASTNode* node) {
 
     std::vector<ViableOverload> viableOverloads = findViableOverloads(node, overloads);
 
+    std::vector<ViableOverload> accessible;
+    std::vector<ViableOverload> inaccessiblePrivate;
+
+    for (const ViableOverload& candidate : viableOverloads) {
+        const SymbolInfo& function = *candidate.info;
+        if (isCallableFromCurrentFile(function)) {
+            accessible.push_back(candidate);
+        } else {
+            inaccessiblePrivate.push_back(candidate);
+        }
+    }
+
     std::ostringstream argumentTypes;
     for (size_t i = 0; i < node->children.size(); ++i) {
         if (i > 0) argumentTypes << ", ";
@@ -599,16 +610,20 @@ SymbolInfo* SemanticAnalyzer::visitFunctionCall(const ASTNode* node) {
     }
     const std::string argumentDescription = "(" + argumentTypes.str() + ")";
 
-    if (viableOverloads.empty()) {
-        expect("Compile Error: no matching overload for function '" + funcName + "' with argument types " +
-               argumentDescription, node->line, node->column);
+    if (accessible.empty() && !inaccessiblePrivate.empty()) {
+        expect("\n Compile Error: private function '" + funcName + "' is not accessible from this file  ", node->line, node->column);
+    }
+
+    if (accessible.empty() && inaccessiblePrivate.empty()) {
+        expect("Compile Error: no matching overload for function '" + funcName +
+               "' with argument types " + argumentDescription, node->line, node->column);
         return nullptr;
     }
 
-    const int bestScore = std::min_element(viableOverloads.begin(), viableOverloads.end(),
+    const int bestScore = std::min_element(accessible.begin(), accessible.end(),
         [](const ViableOverload& left, const ViableOverload& right) { return left.score < right.score; })->score;
     SymbolInfo* selected = nullptr;
-    for (const ViableOverload& candidate : viableOverloads) {
+    for (const ViableOverload& candidate : accessible) {
         if (candidate.score != bestScore) continue;
         if (selected) {
             expect("Compile Error: call to overloaded function '" + funcName + "' is ambiguous for argument types " +
@@ -618,9 +633,14 @@ SymbolInfo* SemanticAnalyzer::visitFunctionCall(const ASTNode* node) {
         selected = candidate.info;
     }
 
-    node->resolvedFunctionName = selected->isExternalFunction
-                                     ? funcName
-                                     : mangleFunctionName(funcName, selected->args);
+    if (selected->isExternalFunction) {
+        node->resolvedFunctionName = funcName;
+    } else if (selected->isPrivate) {
+        node->resolvedFunctionName = manglePrivateFunctionName(
+            selected->declarationFilePath, funcName, selected->args);
+    } else {
+        node->resolvedFunctionName = mangleFunctionName(funcName, selected->args);
+    }
     return selected;
 }
 
