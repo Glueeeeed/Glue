@@ -274,97 +274,95 @@ float glue_no_nulo_float(const GlueNullableFloat *value) {
 
 
 
+// void glue_concat(GlueNullablePtr *out, const char *str1, const char *str2) {
+//     if (out == NULL) return;
+//     out->has_value = 0;
+//     out->value = NULL;
+//     out->reason = NULL;
+//     if (str1 == NULL || str2 == NULL) {
+//         out->reason = "concat: null input";
+//         return;
+//     }
+//     size_t len1 = strlen(str1);
+//     size_t len2 = strlen(str2);
+//     if (len1 > SIZE_MAX - len2) {
+//         out->reason = "concat: string too large";
+//         return;
+//     }
+//     size_t textLength = len1 + len2;
+//     if (textLength > SIZE_MAX - sizeof(char *) - 1) {
+//         out->reason = "concat: string too large";
+//         return;
+//     }
+//     char **slot = malloc(sizeof *slot + textLength + 1);
+//     if (slot == NULL) {
+//         out->reason = "concat: malloc failed";
+//         return;
+//     }
+//     char *text = (char *)(slot + 1);
+//     memcpy(text, str1, len1);
+//     memcpy(text + len1, str2, len2 + 1);
+//     *slot = text;
+//     out->value = slot;
+//     out->has_value = 1;
+// }
+
+// void glue_alloc(GlueNullablePtr *out, int64_t size) {
+//     if (out == NULL) return;
+//     out->has_value = 0;
+//     out->value = NULL;
+//     out->reason = NULL;
+
+//     if (size < 0) {
+//         out->reason = "alloc: size cannot be negative";
+//         return;
+//     }
+//     if ((uint64_t)size > SIZE_MAX) {
+//         out->reason = "alloc: size is too large";
+//         return;
+//     }
+
+//     void *memory = malloc(size == 0 ? 1 : (size_t)size);
+//     if (memory == NULL) {
+//         out->reason = "alloc: malloc failed";
+//         return;
+//     }
+//     out->value = memory;
+//     out->has_value = 1;
+// }
 
 
-void glue_concat(GlueNullablePtr *out, const char *str1, const char *str2) {
-    if (out == NULL) return;
-    out->has_value = 0;
-    out->value = NULL;
-    out->reason = NULL;
-    if (str1 == NULL || str2 == NULL) {
-        out->reason = "concat: null input";
-        return;
-    }
-    size_t len1 = strlen(str1);
-    size_t len2 = strlen(str2);
-    if (len1 > SIZE_MAX - len2) {
-        out->reason = "concat: string too large";
-        return;
-    }
-    size_t textLength = len1 + len2;
-    if (textLength > SIZE_MAX - sizeof(char *) - 1) {
-        out->reason = "concat: string too large";
-        return;
-    }
-    char **slot = malloc(sizeof *slot + textLength + 1);
-    if (slot == NULL) {
-        out->reason = "concat: malloc failed";
-        return;
-    }
-    char *text = (char *)(slot + 1);
-    memcpy(text, str1, len1);
-    memcpy(text + len1, str2, len2 + 1);
-    *slot = text;
-    out->value = slot;
-    out->has_value = 1;
-}
-
-void glue_alloc(GlueNullablePtr *out, int64_t size) {
-    if (out == NULL) return;
-    out->has_value = 0;
-    out->value = NULL;
-    out->reason = NULL;
-
-    if (size < 0) {
-        out->reason = "alloc: size cannot be negative";
-        return;
-    }
-    if ((uint64_t)size > SIZE_MAX) {
-        out->reason = "alloc: size is too large";
-        return;
-    }
-
-    void *memory = malloc(size == 0 ? 1 : (size_t)size);
-    if (memory == NULL) {
-        out->reason = "alloc: malloc failed";
-        return;
-    }
-    out->value = memory;
-    out->has_value = 1;
-}
+// void glue_free_string(GlueNullablePtr *value) {
+//     if (value == NULL) return;
+//     if (value->has_value && value->value != NULL) {
+//         free(value->value);
+//     }
+// }
 
 
-void glue_free_string(GlueNullablePtr *value) {
-    if (value == NULL) return;
-    if (value->has_value && value->value != NULL) {
-        free(value->value);
-    }
-}
+// void glue_alloc_int(GlueNullablePtr *out, int64_t count) {
+//     if (out == NULL) return;
+//     out->has_value = 0;
+//     out->value = NULL;
+//     out->reason = NULL;
 
+//     if (count < 0) {
+//         out->reason = "allocInts: count cannot be negative";
+//         return;
+//     }
+//     if ((uint64_t)count > SIZE_MAX / sizeof(int32_t)) {
+//         out->reason = "allocInts: count is too large";
+//         return;
+//     }
 
-void glue_alloc_int(GlueNullablePtr *out, int64_t count) {
-    if (out == NULL) return;
-    out->has_value = 0;
-    out->value = NULL;
-    out->reason = NULL;
-
-    if (count < 0) {
-        out->reason = "allocInts: count cannot be negative";
-        return;
-    }
-    if ((uint64_t)count > SIZE_MAX / sizeof(int32_t)) {
-        out->reason = "allocInts: count is too large";
-        return;
-    }
-
-    int32_t *values = calloc(count == 0 ? 1 : (size_t)count, sizeof *values);
-    if (values == NULL) {
-        out->reason = "allocInts: allocation failed";
-        return;
-    }
-    out->value = values;
-    out->has_value = 1;
-}
+//     int32_t *values = calloc(count == 0 ? 1 : (size_t)count, sizeof *values);
+//     if (values == NULL) {
+//         out->reason = "allocInts: allocation failed";
+//         return;
+//     }
+//     out->value = values;
+//     out->has_value = 1;
+// }
 
 
 

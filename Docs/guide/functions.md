@@ -43,3 +43,33 @@ func int main() {
 ```
 
 Overloads must have distinct parameter type lists; changing only the return type does not create a new overload. A call with no matching overload or an ambiguous match is a compile-time error. The `main` function cannot be overloaded.
+
+## Private Functions
+
+Prefix a top-level function declaration with `privado` to make it private to the source file where it is declared. Functions in that file can call it, but importing the file does not make the private function available to the importer:
+
+```c
+privado func int doubleValue(int value) {
+    return value * 2;
+}
+
+func int publicValue(int value) {
+    return doubleValue(value);
+}
+```
+
+Another file can import this module and call `publicValue`, but a direct call to `doubleValue` from that file is a compile-time error. Use a regular `func` for functions that should be available to importing files.
+
+## External Functions (`externo`)
+
+An `externo func` declaration is also private to the Glue source file where it appears, by default. It can be called from that file, but importing the file does not grant access to the declaration. Declare the external function in each Glue source file that needs to call it:
+
+```c
+externo func int nativeDouble(int value);
+
+func int main() {
+    return nativeDouble(21);
+}
+```
+
+This file-level visibility rule does not change the external ABI: `nativeDouble` still refers to an externally linked implementation, such as a function supplied by a linked C source file.
