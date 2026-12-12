@@ -310,7 +310,7 @@ void CodeGenerator::generate(const ASTNode *node) {
             exitScope();
 
             if (funcName == "main") {
-                if (builder.GetInsertBlock()->hasTerminator()) {
+                if (builder.GetInsertBlock()->getTerminator() != nullptr) {
                     auto *existingTerm = builder.GetInsertBlock()->getTerminator();
                     existingTerm->eraseFromParent();
                 }
@@ -345,7 +345,7 @@ void CodeGenerator::generate(const ASTNode *node) {
                 llvm::Value *retValFinal = builder.CreateLoad(builder.getInt32Ty(), this->returnValue, "retValFinal");
                 builder.CreateRet(retValFinal);
             } else {
-                if (!builder.GetInsertBlock()->hasTerminator()) {
+                if (builder.GetInsertBlock()->getTerminator() == nullptr) {
                     if (currentFunction->getReturnType()->isVoidTy()) {
                         builder.CreateRetVoid();
                     } else if (currentFunction->getReturnType()->isStructTy()) {
@@ -495,7 +495,7 @@ void CodeGenerator::visitIfStatement(const ASTNode *node) {
 
     builder.SetInsertPoint(thenBB);
     generate(node->children[1].get());
-    if (!builder.GetInsertBlock()->hasTerminator()) {
+    if (builder.GetInsertBlock()->getTerminator() == nullptr) {
         builder.CreateBr(mergeBB);
     }
 
@@ -503,7 +503,7 @@ void CodeGenerator::visitIfStatement(const ASTNode *node) {
         func->insert(func->end(), elseBB);
         builder.SetInsertPoint(elseBB);
         generate(node->children[2].get());
-        if (!builder.GetInsertBlock()->hasTerminator()) {
+        if (builder.GetInsertBlock()->getTerminator() == nullptr) {
             builder.CreateBr(mergeBB);
         }
     }
@@ -545,7 +545,7 @@ void CodeGenerator::visitWhileStatement(const ASTNode *node) {
     generate(node->children[1].get());
     loopStack.pop_back();
 
-    if (!builder.GetInsertBlock()->hasTerminator()) {
+    if (builder.GetInsertBlock()->getTerminator() == nullptr) {
         builder.CreateBr(condBB);
     }
 
