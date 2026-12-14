@@ -38,14 +38,19 @@ elseif(WIN32)
         "C:/LLVM"
     )
 elseif(UNIX)
-    if(DEFINED ENV{LLVM_DIR})
-        list(APPEND CMAKE_PREFIX_PATH "$ENV{LLVM_DIR}")
+    if(DEFINED LLVM_DIR)
+        list(PREPEND CMAKE_PREFIX_PATH "${LLVM_DIR}")
+    elseif(DEFINED ENV{LLVM_DIR})
+        list(PREPEND CMAKE_PREFIX_PATH "$ENV{LLVM_DIR}")
     endif()
     list(APPEND CMAKE_PREFIX_PATH
-        "/usr/lib/llvm-22/lib/cmake/llvm"
-        "/usr/lib/llvm-22"
-        "/usr/lib/llvm/lib/cmake/llvm"
-        "/usr/lib/llvm"
+            "/usr/lib64/cmake/llvm22"
+            "/usr/lib64/llvm22/lib/cmake/llvm"
+            "/usr/lib64/llvm22"
+            "/usr/lib/llvm-22/lib/cmake/llvm"
+            "/usr/lib/llvm-22"
+            "/usr/lib/llvm/lib/cmake/llvm"
+            "/usr/lib/llvm"
     )
 endif()
 

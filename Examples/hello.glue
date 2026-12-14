@@ -23,7 +23,7 @@ func int main() {
     printDivider();
 
     // const - immutable value that cannot be changed after initialization
-    const double PI = 3.14159;
+    const double PI = 3.1415926535897932;
 
     // sticky - can be reassigned exactly once after initialization
     sticky string status = "initialized";

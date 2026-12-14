@@ -11,8 +11,7 @@ g*/
 g*/
 
 
-externo func bool glue_eq(string str1, string str2);
-externo func glue_abortar(string msg);
+
 externo func bool glue_is_numeric(string value);
 externo func int glue_string_to_int(string value);
 externo func int glue_double_to_int(double value);
@@ -53,11 +52,16 @@ externo func string glue_no_nulo_string(string? value);
 g*/
 
 // Checks whether two strings are equal.
+externo func bool glue_eq(string str1, string str2);
+
 func boolean equals(string str1, string str2) {
     return glue_eq(str1, str2);
 }
 
 // Aborts execution with the given error message.
+
+externo func glue_abortar(string msg);
+
 func abortar(string msg) {
     glue_abortar(msg);
 }
@@ -226,7 +230,6 @@ func double noNulo(double? value) {
 
 
 
-
 func float noNulo(float? value) {
     if (isNulo(value)){
         abortar("Cannot parse to non-nulo when value is nulo");
@@ -243,6 +246,189 @@ func string noNulo(string? value) {
 
     return glue_no_nulo_string(value);
 }
+
+// incrementation
+
+func inc(Ptr<long> val) {
+    *val = *val + 1;
+}
+
+func inc(Ptr<long> val, int n) {
+    *val = *val + n;
+}
+
+func inc(Ptr<int> val) {
+    *val = *val + 1;
+}
+
+func inc(Ptr<int> val, int n) {
+    *val = *val + n;
+}
+
+func inc(Ptr<small> val) {
+    small x = 1;
+    *val = *val + x;
+}
+
+func inc(Ptr<small> val, small n) {
+    *val = *val + n;
+}
+
+func inc(Ptr<byte> val) {
+    byte x = 1;
+    *val = *val + x;
+}
+
+func inc(Ptr<byte> val, byte n) {
+    *val = *val + n;
+}
+
+func inc(Ptr<double> val) {
+    *val = *val + 1;
+}
+
+func inc(Ptr<double> val, int n) {
+    *val = *val + n;
+}
+
+func inc(Ptr<float> val) {
+    *val = *val + 1;
+}
+
+func inc(Ptr<float> val, int n) {
+    *val = *val + n;
+}
+
+
+// Decrementation
+
+func dec(Ptr<long> val) {
+    *val = *val - 1;
+}
+
+func dec(Ptr<long> val, int n) {
+    *val = *val - n;
+}
+
+
+func dec(Ptr<int> val) {
+    *val = *val - 1;
+}
+
+func dec(Ptr<int> val, int n) {
+    *val = *val - n;
+}
+
+func dec(Ptr<small> val) {
+    small x = 1;
+    *val = *val - x;
+}
+
+func dec(Ptr<small> val, small n) {
+    *val = *val - n;
+}
+
+func dec(Ptr<byte> val) {
+    byte x = 1;
+    *val = *val - x;
+}
+
+func dec(Ptr<byte> val, byte n) {
+    *val = *val - n;
+}
+
+func dec(Ptr<double> val) {
+    *val = *val - 1;
+}
+
+func dec(Ptr<double> val, int n) {
+    *val = *val - n;
+}
+
+func dec(Ptr<float> val) {
+    *val = *val - 1;
+}
+
+func dec(Ptr<float> val, int n) {
+    *val = *val - n;
+}
+
+// Short Arithmetric operation
+
+
+func sum(Ptr<long> val, long n) {
+    *val = *val + n;
+}
+
+func sum(Ptr<int> val, int n) {
+    *val = *val + n;
+}
+
+
+func sum(Ptr<small> val, small n) {
+    *val = *val + n;
+}
+
+
+func sum(Ptr<byte> val, byte n) {
+    *val = *val + n;
+}
+
+func sub(Ptr<long> val, long n) {
+    *val = *val - n;
+}
+
+func sub(Ptr<int> val, int n) {
+    *val = *val - n;
+}
+
+func sub(Ptr<small> val, small n) {
+    *val = *val - n;
+}
+
+
+func sub(Ptr<byte> val, byte n) {
+    *val = *val - n;
+}
+
+func mul(Ptr<long> val, long n) {
+    *val = *val * n;
+}
+
+func mul(Ptr<int> val, int n) {
+    *val = *val * n;
+}
+
+func mul(Ptr<small> val, small n) {
+    *val = *val * n;
+}
+func mul(Ptr<byte> val, byte n) {
+    *val = *val * n;
+}
+
+
+func div(Ptr<long> val, long n) {
+    *val = *val / n;
+}
+
+
+func div(Ptr<int> val, int n) {
+    *val = *val / n;
+}
+
+
+func div(Ptr<small> val, small n) {
+    *val = *val / n;
+}
+
+func div(Ptr<byte> val, byte n) {
+    *val = *val / n;
+}
+
+
+
+
+
 
 
 
