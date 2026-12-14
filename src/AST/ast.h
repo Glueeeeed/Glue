@@ -139,6 +139,7 @@ struct ASTNode {
     std::vector<std::unique_ptr<ASTNode>> children;
     mutable std::string resolvedFunctionName;
     mutable std::string resolvedTypeName;
+    std::string typeArgumentName;
 
     explicit ASTNode(NodeType t, std::string v = "", bool isconst = false, bool IsSticky = false, bool StickyUsed = false, bool isNullable = false, bool isPrivate = false, int l = 0, int c = 0)
         : type(t), isConst(isconst) , isSticky(IsSticky), stickyUsed(StickyUsed) , isNullable(isNullable), isPrivate(isPrivate), value(std::move(v)), line(l), column(c) {}

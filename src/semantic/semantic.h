@@ -14,6 +14,7 @@ struct ViableOverload {
 class SemanticAnalyzer {
     Scope symbolTable;
     std::unordered_map<std::string, SymbolInfo> symbols;
+    SymbolInfo builtinAllocationInfo;
     std::string currentFunctionReturnType;
     bool currentFunctionIsNullable;
     std::string currentFunctionName;

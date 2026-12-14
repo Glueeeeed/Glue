@@ -3,6 +3,7 @@
 #include <sstream>
 #include <fstream>
 #include <filesystem>
+#include <limits>
 #include <stdexcept>
 
 #if defined(_WIN32) || defined(_WIN64)
@@ -338,8 +339,8 @@ void CodeGenerator::generate(const ASTNode *node) {
                 auto fflushFunc = module->getOrInsertFunction("fflush", printfType);
                 builder.CreateCall(fflushFunc, {llvm::ConstantPointerNull::get(builder.getPtrTy())});
 
-                // auto getcharFunc = module->getOrInsertFunction("getchar", llvm::FunctionType::get(builder.getInt32Ty(), false));
-                // builder.CreateCall(getcharFunc);
+                auto getcharFunc = module->getOrInsertFunction("getchar", llvm::FunctionType::get(builder.getInt32Ty(), false));
+                builder.CreateCall(getcharFunc);
 
 
                 llvm::Value *retValFinal = builder.CreateLoad(builder.getInt32Ty(), this->returnValue, "retValFinal");
@@ -702,6 +703,93 @@ void CodeGenerator::visitAssignment(const ASTNode *node) {
 llvm::Value *CodeGenerator::visitFunction(const ASTNode *node) {
     std::string functionName = node->resolvedFunctionName.empty() ? node->value : node->resolvedFunctionName;
 
+
+    if (functionName == "alloc") {
+        llvm::Type *nullableType = getLLVMType(node->resolvedTypeName, true);
+        llvm::Type *elementType = getLLVMType(node->typeArgumentName);
+        const uint64_t elementSize = module->getDataLayout().getTypeAllocSize(elementType).getFixedValue();
+        llvm::IntegerType *sizeType = module->getDataLayout().getIntPtrType(context);
+        const unsigned sizeBits = sizeType->getBitWidth();
+        const uint64_t maxSize = sizeBits >= 64
+                                     ? std::numeric_limits<uint64_t>::max()
+                                     : (uint64_t{1} << sizeBits) - 1;
+        const uint64_t maxCount = maxSize / elementSize;
+
+        llvm::Value *count = visitExpression(node->children[0].get());
+        if (count->getType()->getIntegerBitWidth() < 64) {
+            count = builder.CreateSExt(count, builder.getInt64Ty(), "alloc.count.ext");
+        }
+        llvm::Value *isPositive = builder.CreateICmpSGT(count, builder.getInt64(0), "alloc.count.positive");
+        llvm::Value *fitsSize = builder.CreateICmpULE(count, builder.getInt64(maxCount), "alloc.size.fits");
+        llvm::Value *canAllocate = builder.CreateAnd(isPositive, fitsSize, "alloc.count.valid");
+
+        llvm::Function *currentFunction = builder.GetInsertBlock()->getParent();
+        llvm::BasicBlock *allocateBlock = llvm::BasicBlock::Create(context, "alloc.valid", currentFunction);
+        llvm::BasicBlock *emptyBlock = llvm::BasicBlock::Create(context, "alloc.invalid", currentFunction);
+        llvm::BasicBlock *mergeBlock = llvm::BasicBlock::Create(context, "alloc.result", currentFunction);
+        builder.CreateCondBr(canAllocate, allocateBlock, emptyBlock);
+
+        builder.SetInsertPoint(allocateBlock);
+        llvm::Value *sizeCount = count;
+        if (sizeType->getBitWidth() < 64) {
+            sizeCount = builder.CreateTrunc(count, sizeType, "alloc.count.size_t");
+        } else if (sizeType->getBitWidth() > 64) {
+            sizeCount = builder.CreateZExt(count, sizeType, "alloc.count.size_t");
+        }
+        llvm::Value *byteCount = builder.CreateMul(
+            sizeCount, llvm::ConstantInt::get(sizeType, elementSize), "alloc.byte_count");
+        llvm::FunctionCallee mallocFunction = module->getOrInsertFunction(
+            "malloc", llvm::FunctionType::get(builder.getPtrTy(), {sizeType}, false));
+        llvm::Value *address = builder.CreateCall(mallocFunction, {byteCount}, "alloc.address");
+        llvm::Value *hasValue = builder.CreateIsNotNull(address, "alloc.succeeded");
+        llvm::Value *allocatedValue = llvm::UndefValue::get(nullableType);
+        allocatedValue = builder.CreateInsertValue(allocatedValue, hasValue, 0);
+        allocatedValue = builder.CreateInsertValue(allocatedValue, address, 1);
+        allocatedValue = builder.CreateInsertValue(allocatedValue, builder.CreateGlobalString(""), 2);
+        builder.CreateBr(mergeBlock);
+        llvm::BasicBlock *allocatedEnd = builder.GetInsertBlock();
+
+        builder.SetInsertPoint(emptyBlock);
+        llvm::Value *emptyValue = makeNullableValue(nullableType, false, nullptr);
+        builder.CreateBr(mergeBlock);
+        llvm::BasicBlock *emptyEnd = builder.GetInsertBlock();
+
+        builder.SetInsertPoint(mergeBlock);
+        llvm::PHINode *result = builder.CreatePHI(nullableType, 2, "alloc.result.value");
+        result->addIncoming(allocatedValue, allocatedEnd);
+        result->addIncoming(emptyValue, emptyEnd);
+        return result;
+    }
+
+    if (functionName == "free") {
+        const ASTNode *argument = node->children[0].get();
+        if (argument->type == NodeType::NULO) return nullptr;
+
+        namedValuesStruct *variable = lookupNamedValue(argument->value);
+        if (!variable) {
+            expect("Compile Error: free target '" + argument->value + "' has no runtime storage");
+        }
+
+        llvm::Value *nullableValue = builder.CreateLoad(
+            variable->pointer->getAllocatedType(), variable->pointer, "free.nullable");
+        llvm::Value *hasValue = builder.CreateExtractValue(nullableValue, 0, "free.has_value");
+        llvm::Value *address = builder.CreateExtractValue(nullableValue, 1, "free.address");
+        llvm::Function *currentFunction = builder.GetInsertBlock()->getParent();
+        llvm::BasicBlock *releaseBlock = llvm::BasicBlock::Create(context, "free.present", currentFunction);
+        llvm::BasicBlock *mergeBlock = llvm::BasicBlock::Create(context, "free.done", currentFunction);
+        builder.CreateCondBr(hasValue, releaseBlock, mergeBlock);
+
+        builder.SetInsertPoint(releaseBlock);
+        llvm::FunctionCallee freeFunction = module->getOrInsertFunction(
+            "free", llvm::FunctionType::get(builder.getVoidTy(), {builder.getPtrTy()}, false));
+        builder.CreateCall(freeFunction, {address});
+        builder.CreateBr(mergeBlock);
+
+        builder.SetInsertPoint(mergeBlock);
+        builder.CreateStore(makeNullableValue(variable->pointer->getAllocatedType(), false, nullptr),
+                            variable->pointer);
+        return nullptr;
+    }
 
     if (functionName == "shin") {
         auto mallocFunc = module->getOrInsertFunction(

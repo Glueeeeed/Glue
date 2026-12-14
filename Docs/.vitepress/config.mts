@@ -28,7 +28,8 @@ export default defineConfig({
             { text: 'Imports', link: '/guide/imports' },
             { text: 'Core Library', link: '/guide/core-library' },
             { text: 'Null Safety & Type Narrowing', link: '/guide/null-safety' },
-            { text: 'Pointers', link: '/guide/pointers' }
+            { text: 'Pointers', link: '/guide/pointers' },
+            { text: 'Memory Management', link: '/guide/alloc' }
           ]
         }
       ],

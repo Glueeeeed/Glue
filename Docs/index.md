@@ -15,6 +15,9 @@ hero:
     - theme: alt
       text: Code Examples
       link: /examples/code-samples
+    - theme: alt
+      text: Memory Management
+      link: /guide/alloc
 
 features:
   - title: LLVM-Powered Performance

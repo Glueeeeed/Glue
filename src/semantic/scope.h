@@ -17,6 +17,9 @@ struct SymbolInfo {
     std::string value;
     mutable bool stickyUsed = false;
     bool isArray = false;
+    bool isAllocationHandle = false;
+    bool isAllocationReleased = false;
+    bool isNarrowedAlias = false;
     std::string elementType;
     std::string declarationFilePath;
     int arraySize = 0;

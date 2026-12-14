@@ -2,8 +2,16 @@
 #include "../parser/parser.h"
 #include "scope.h"
 #include <algorithm>
-#include <cstdlib>
 #include <sstream>
+
+static bool containsAllocationCall(const ASTNode* node) {
+    if (!node) return false;
+    if (node->type == NodeType::FUNCTION_CALL && node->value == "alloc") return true;
+    for (const auto& child : node->children) {
+        if (containsAllocationCall(child.get())) return true;
+    }
+    return false;
+}
 
 namespace {
 bool isIntegerType(NodeType type) {
@@ -102,9 +110,15 @@ void SemanticAnalyzer::visit(const ASTNode* node) {
         case NodeType::DECLARATION: visitDeclaration(node); break;
         case NodeType::ASSIGNMENT: visitAssignment(node); break;
         case NodeType::FUNCTION_CALL:
+            if (node->value == "alloc") {
+                expect("Compile Error: store the result of alloc<T> in a NuloPtr variable so it can be freed",
+                       node->line, node->column);
+            }
             visitFunctionCall(node);
-            for (const auto& child : node->children) {
-                inferType(child.get());
+            if (node->value != "free") {
+                for (const auto& child : node->children) {
+                    inferType(child.get());
+                }
             }
             break;
         case NodeType::RETURN_STATEMENT: visitReturn(node); break;
@@ -137,8 +151,21 @@ void SemanticAnalyzer::visitDeclaration(const ASTNode* node) {
     std::string varName = idNode->value;
     std::string varTypeFormatted = "'" + typeNode->value + "'";
     std::string varType = typeNode->value;
+    const bool directAllocation = valNode->type == NodeType::FUNCTION_CALL && valNode->value == "alloc";
+    if (containsAllocationCall(valNode) && !directAllocation) {
+        expect("Compile Error: alloc<T> must be used directly to initialize a NuloPtr variable",
+               valNode->line, valNode->column);
+    }
     NodeType valueType = inferType(valNode);
     bool valueIsNullable = isExprNullable(valNode);
+
+    if (valNode->type == NodeType::IDENTIFIER) {
+        SymbolInfo* sourceInfo = symbolTable.lookup(valNode->value);
+        if (sourceInfo && sourceInfo->isAllocationHandle) {
+            expect("Compile Error: allocation handles cannot be copied. Use the original variable",
+                   valNode->line, valNode->column);
+        }
+    }
 
     if (isPointerTypeName(varType) && !isSupportedPointerTypeName(varType)) {
         expect("Compile Error: pointers must point to a supported value type",
@@ -188,6 +215,8 @@ void SemanticAnalyzer::visitDeclaration(const ASTNode* node) {
     info.stickyUsed = idNode->stickyUsed;
     info.isNullable = idNode->isNullable;
 
+    info.isAllocationHandle = valNode->type == NodeType::FUNCTION_CALL && valNode->value == "alloc";
+
     if (!info.isNullable && valueIsNullable) {
         expect("Compile Error: cannot assign nullable value to non-nullable variable '" + varName + "' of type " + varTypeFormatted, valNode->line, valNode->column);
     }
@@ -211,6 +240,14 @@ NodeType SemanticAnalyzer::inferType(const ASTNode* node) {
 
             if (auto it = builtins.find(node->value); it != builtins.end()) {
                 return it->second;
+            }
+
+            if (node->value == "alloc") {
+                node->resolvedTypeName = functionInfo->type;
+                return NodeType::POINTER;
+            }
+            if (node->value == "free") {
+                return NodeType::BOND;
             }
 
             if (functionInfo) {
@@ -312,6 +349,10 @@ NodeType SemanticAnalyzer::inferType(const ASTNode* node) {
 
         case NodeType::IDENTIFIER: {
             if (SymbolInfo* info = symbolTable.lookup(node->value)) {
+                if (info->isAllocationReleased) {
+                    expect("Compile Error: allocation handle '" + node->value + "' was used after free",
+                           node->line, node->column);
+                }
                 node->resolvedTypeName = info->type;
                 return mapStringToNodeType(info->type);
             }
@@ -567,6 +608,92 @@ void SemanticAnalyzer::visitAssignment(const ASTNode* node) {
 SymbolInfo* SemanticAnalyzer::visitFunctionCall(const ASTNode* node) {
     std::string funcName = node->value;
     node->resolvedFunctionName.clear();
+
+    if (funcName == "alloc") {
+        if (node->typeArgumentName.empty()) {
+            expect("Compile Error: alloc requires an explicit element type, for example alloc<int>(count)",
+                   node->line, node->column);
+        }
+
+        const std::string& elementType = node->typeArgumentName;
+        const bool supportedElementType = elementType == "byte" || elementType == "small" ||
+                                          elementType == "int" || elementType == "long" ||
+                                          elementType == "float" || elementType == "double" ||
+                                          elementType == "bool" || elementType == "boolean";
+        if (!supportedElementType) {
+            expect("Compile Error: alloc supports only byte, small, int, long, float, double, and bool elements",
+                   node->line, node->column);
+        }
+        if (node->children.size() != 1) {
+            expect("Compile Error: alloc<T> expects exactly one element-count argument",
+                   node->line, node->column);
+        }
+
+        const NodeType countType = inferType(node->children[0].get());
+        const bool integerCount = countType == NodeType::NUMBER_BYTE || countType == NodeType::NUMBER_SMALL ||
+                                  countType == NodeType::NUMBER || countType == NodeType::NUMBER_LONG;
+        if (!integerCount || isExprNullable(node->children[0].get())) {
+            expect("Compile Error: alloc element count must be a non-nullable integer",
+                   node->children[0]->line, node->children[0]->column);
+        }
+
+        node->resolvedTypeName = "Ptr<" + elementType + ">";
+        builtinAllocationInfo = SymbolInfo{};
+        builtinAllocationInfo.type = node->resolvedTypeName;
+        builtinAllocationInfo.isNullable = true;
+        return &builtinAllocationInfo;
+    }
+
+    if (funcName == "free") {
+        if (node->children.size() != 1) {
+            expect("Compile Error: free expects exactly one NuloPtr allocation handle",
+                   node->line, node->column);
+        }
+
+        const ASTNode* argument = node->children[0].get();
+        if (argument->type == NodeType::NULO) {
+            return nullptr;
+        }
+        if (argument->type != NodeType::IDENTIFIER) {
+            expect("Compile Error: free accepts only an allocation variable or nulo",
+                   argument->line, argument->column);
+        }
+
+        SymbolInfo* handle = symbolTable.lookup(argument->value);
+        if (!handle) {
+            expect("Compile Error: variable '" + argument->value + "' is not declared in this scope",
+                   argument->line, argument->column);
+        }
+        if (!isSupportedPointerTypeName(handle->type) || !handle->isAllocationHandle) {
+            expect("Compile Error: free can only release a NuloPtr returned by alloc<T>",
+                   argument->line, argument->column);
+        }
+        if (handle->isAllocationReleased) {
+            expect("Compile Error: allocation handle '" + argument->value + "' was already freed",
+                   argument->line, argument->column);
+        }
+
+        handle->isAllocationReleased = true;
+        if (handle->isNarrowedAlias) {
+            if (SymbolInfo* originalHandle = symbolTable.lookupOriginal(argument->value)) {
+                originalHandle->isAllocationReleased = true;
+            }
+        }
+        return nullptr;
+    }
+
+    for (const auto& argument : node->children) {
+        if (containsAllocationCall(argument.get())) {
+            expect("Compile Error: alloc<T> cannot be nested in a function argument",
+                   argument->line, argument->column);
+        }
+        if (argument->type == NodeType::IDENTIFIER) {
+            if (SymbolInfo* info = symbolTable.lookup(argument->value); info && info->isAllocationHandle) {
+                expect("Compile Error: an alloc handle cannot be copied or passed to a function",
+                       argument->line, argument->column);
+            }
+        }
+    }
 
     if (funcName == "shout") {
         for (const auto& argument : node->children) {

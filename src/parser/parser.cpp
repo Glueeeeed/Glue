@@ -197,7 +197,10 @@ std::unique_ptr<ASTNode> Parser::parseLiteral() {
     }
 
     if (token.type == TokenType::IDENTIFIER || token.type == TokenType::KEYWORD) {
-        if (peekToken().type == TokenType::LPAREN) return parseFunctionCall();
+        if (peekToken().type == TokenType::LPAREN ||
+            (token.value == "alloc" && peekToken().type == TokenType::LESS)) {
+            return parseFunctionCall();
+        }
         if (token.type == TokenType::KEYWORD) goto error;
         nextToken();
         auto node = ast.makeIdentifier(token.value, token.line, token.column);
@@ -430,6 +433,22 @@ std::unique_ptr<ASTNode> Parser::parseFunctionCall() {
     }
     nextToken();
 
+    std::string typeArgumentName;
+    if (functionName == "alloc" && currentToken().type == TokenType::LESS) {
+        nextToken();
+        if (!isTypeStart(currentToken())) {
+            expect("Syntax Error: expected an element type inside 'alloc<...>'", currentToken().filePath,
+                   currentToken().line, currentToken().column);
+        }
+        bool typeIsNullable = false;
+        typeArgumentName = parseTypeName(typeIsNullable);
+        if (typeIsNullable) {
+            expect("Syntax Error: alloc element type cannot be nullable", currentToken().filePath,
+                   currentToken().line, currentToken().column);
+        }
+        consume(TokenType::GREATER, "Syntax Error: expected '>' after alloc element type");
+    }
+
     consume(TokenType::LPAREN, "Syntax Error: expected '(' before function arguments");
 
     std::vector<std::unique_ptr<ASTNode>> args;
@@ -449,6 +468,7 @@ std::unique_ptr<ASTNode> Parser::parseFunctionCall() {
 
 
     auto call = std::make_unique<ASTNode>(NodeType::FUNCTION_CALL, functionName, false, false, false, idToken.line, idToken.column);
+    call->typeArgumentName = typeArgumentName;
     for (auto &arg : args) {
         call->children.push_back(std::move(arg));
     }

@@ -11,6 +11,15 @@ static bool containsNuloWithReason(const ASTNode* node) {
     return false;
 }
 
+static bool containsAllocationCall(const ASTNode* node) {
+    if (!node) return false;
+    if (node->type == NodeType::FUNCTION_CALL && node->value == "alloc") return true;
+    for (const auto& child : node->children) {
+        if (containsAllocationCall(child.get())) return true;
+    }
+    return false;
+}
+
 
 NodeType SemanticAnalyzer::mapStringToNodeType(std::string_view typeStr) const {
     static const std::unordered_map<std::string_view, NodeType> typeMap = {
@@ -216,12 +225,17 @@ bool SemanticAnalyzer::isExprNullable(const ASTNode* node) {
         case NodeType::IDENTIFIER: {
             SymbolInfo* info = symbolTable.lookup(node->value);
             if (info) {
+                if (info->isAllocationReleased) {
+                    expect("Compile Error: allocation handle '" + node->value + "' was used after free",
+                           node->line, node->column);
+                }
                 return info->isNullable;
             }
             return false;
         }
 
         case NodeType::FUNCTION_CALL: {
+            if (node->value == "alloc") return true;
             SymbolInfo* info = visitFunctionCall(node);
             return info && info->isNullable;
         }
@@ -277,6 +291,17 @@ void SemanticAnalyzer::visitReturn(const ASTNode* node) {
             expect("Compile Error: Function '" + currentFunctionName + "' with return type '" + currentFunctionReturnType + "' must return a value", node->line, node->column);
         } else {
             const ASTNode* exprNode = node->children[0].get();
+            if (containsAllocationCall(exprNode)) {
+                expect("Compile Error: an alloc handle cannot be returned without ownership-transfer support",
+                       exprNode->line, exprNode->column);
+            }
+            if (exprNode->type == NodeType::IDENTIFIER) {
+                SymbolInfo* returnedInfo = symbolTable.lookup(exprNode->value);
+                if (returnedInfo && returnedInfo->isAllocationHandle) {
+                    expect("Compile Error: an alloc handle cannot be returned without ownership-transfer support",
+                           exprNode->line, exprNode->column);
+                }
+            }
             if (containsNuloWithReason(exprNode) && exprNode->type != NodeType::NULO_WITH_REASON) {
                 expect("Compile Error: 'nulo()' can only be used directly as a return value", exprNode->line,
                        exprNode->column);
@@ -353,6 +378,7 @@ void SemanticAnalyzer::visitIf(const ASTNode* node) {
         if (outerInfo && outerInfo->isNullable) {
             SymbolInfo narrowedInfo = *outerInfo;
             narrowedInfo.isNullable = false;
+            narrowedInfo.isNarrowedAlias = true;
             symbolTable.declare(notNullVar, narrowedInfo);
         }
     }
@@ -423,6 +449,7 @@ void SemanticAnalyzer::visitWhile(const ASTNode* node) {
         if (outerInfo && outerInfo->isNullable) {
             SymbolInfo narrowedInfo = *outerInfo;
             narrowedInfo.isNullable = false;
+            narrowedInfo.isNarrowedAlias = true;
             symbolTable.declare(notNullVar, narrowedInfo);
         }
     }
@@ -611,6 +638,11 @@ void SemanticAnalyzer::visitArrayElementAssignment(const ASTNode* target, const 
 
 void SemanticAnalyzer::visitVariableAssignment(const ASTNode *target, const ASTNode *value) {
      std::string varName = target->value;
+    const bool assigningAllocation = value->type == NodeType::FUNCTION_CALL && value->value == "alloc";
+    if (containsAllocationCall(value) && !assigningAllocation) {
+        expect("Compile Error: alloc<T> must be assigned directly to a NuloPtr variable",
+               value->line, value->column);
+    }
     NodeType valueType = inferType(value);
     bool valueIsNullable = isExprNullable(value);
 
@@ -622,6 +654,22 @@ void SemanticAnalyzer::visitVariableAssignment(const ASTNode *target, const ASTN
 
     if (info->isConst) {
         expect("Compile Error: cannot assign to variable '" + varName + "' because it is a constant", target->line, target->column);
+    }
+
+    if (value->type == NodeType::IDENTIFIER) {
+        SymbolInfo* sourceInfo = symbolTable.lookup(value->value);
+        if (sourceInfo && sourceInfo->isAllocationHandle) {
+            expect("Compile Error: allocation handles cannot be copied; use the original variable",
+                   value->line, value->column);
+        }
+    }
+    if (info->isAllocationHandle && !info->isAllocationReleased) {
+        expect("Compile Error: an allocation handle must be freed before it can be replaced",
+               target->line, target->column);
+    }
+    if (info->isAllocationReleased && !assigningAllocation) {
+        expect("Compile Error: a freed allocation handle can only be reinitialized by alloc<T>",
+               target->line, target->column);
     }
 
     if (info->isSticky) {
@@ -670,6 +718,17 @@ void SemanticAnalyzer::visitVariableAssignment(const ASTNode *target, const ASTN
             info->isNullable = true;
         } else {
             expect("Compile Error: cannot assign nulo to non-nulo variable '" + varName + "'", value->line, value->column);
+        }
+    }
+
+    if (assigningAllocation) {
+        info->isAllocationHandle = true;
+        info->isAllocationReleased = false;
+        if (info->isNarrowedAlias) {
+            if (SymbolInfo* originalInfo = symbolTable.lookupOriginal(varName)) {
+                originalInfo->isAllocationHandle = true;
+                originalInfo->isAllocationReleased = false;
+            }
         }
     }
 }
