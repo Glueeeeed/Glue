@@ -103,7 +103,8 @@ void SemanticAnalyzer::registerFunctionSignatures(const ASTNode* programNode) {
         auto validatePointerType = [&](const std::string& declaredType, int line, int column) {
             std::string baseType = declaredType;
             if (!baseType.empty() && baseType.back() == '?') baseType.pop_back();
-            if (baseType.starts_with("Ptr<") && !isSupportedPointerTypeName(baseType)) {
+            if ((isPointerTypeName(baseType) || isOwnedPointerTypeName(baseType)) &&
+                !isSupportedPointerTypeName(baseType)) {
                 expect("Compile Error: pointers must point to a supported value type",
                        line, column);
             }
@@ -225,7 +226,7 @@ bool SemanticAnalyzer::isExprNullable(const ASTNode* node) {
         case NodeType::IDENTIFIER: {
             SymbolInfo* info = symbolTable.lookup(node->value);
             if (info) {
-                if (info->isAllocationReleased) {
+                if (info->status == Status::Released) {
                     expect("Compile Error: allocation handle '" + node->value + "' was used after free",
                            node->line, node->column);
                 }
@@ -297,7 +298,7 @@ void SemanticAnalyzer::visitReturn(const ASTNode* node) {
             }
             if (exprNode->type == NodeType::IDENTIFIER) {
                 SymbolInfo* returnedInfo = symbolTable.lookup(exprNode->value);
-                if (returnedInfo && returnedInfo->isAllocationHandle) {
+                if (returnedInfo && returnedInfo->status == Status::Owned) {
                     expect("Compile Error: an alloc handle cannot be returned without ownership-transfer support",
                            exprNode->line, exprNode->column);
                 }
@@ -640,7 +641,7 @@ void SemanticAnalyzer::visitVariableAssignment(const ASTNode *target, const ASTN
      std::string varName = target->value;
     const bool assigningAllocation = value->type == NodeType::FUNCTION_CALL && value->value == "alloc";
     if (containsAllocationCall(value) && !assigningAllocation) {
-        expect("Compile Error: alloc<T> must be assigned directly to a NuloPtr variable",
+        expect("Compile Error: alloc<T> must be assigned directly to an OwnedPtr variable",
                value->line, value->column);
     }
     NodeType valueType = inferType(value);
@@ -658,16 +659,16 @@ void SemanticAnalyzer::visitVariableAssignment(const ASTNode *target, const ASTN
 
     if (value->type == NodeType::IDENTIFIER) {
         SymbolInfo* sourceInfo = symbolTable.lookup(value->value);
-        if (sourceInfo && sourceInfo->isAllocationHandle) {
+        if (sourceInfo && sourceInfo->status == Status::Owned) {
             expect("Compile Error: allocation handles cannot be copied; use the original variable",
                    value->line, value->column);
         }
     }
-    if (info->isAllocationHandle && !info->isAllocationReleased) {
+    if (info->status == Status::Owned) {
         expect("Compile Error: an allocation handle must be freed before it can be replaced",
                target->line, target->column);
     }
-    if (info->isAllocationReleased && !assigningAllocation) {
+    if (info->status == Status::Released && !assigningAllocation) {
         expect("Compile Error: a freed allocation handle can only be reinitialized by alloc<T>",
                target->line, target->column);
     }
@@ -686,8 +687,10 @@ void SemanticAnalyzer::visitVariableAssignment(const ASTNode *target, const ASTN
     }
 
     bool compatibleType = isCompatible(info->type, valueType);
-    if (isPointerTypeName(info->type) || valueType == NodeType::POINTER) {
-        compatibleType = isPointerTypeName(info->type) &&
+    if (isPointerTypeName(info->type) || isOwnedPointerTypeName(info->type) ||
+        valueType == NodeType::POINTER) {
+        const bool declaredPointerType = isPointerTypeName(info->type) || isOwnedPointerTypeName(info->type);
+        compatibleType = declaredPointerType &&
                          ((valueType == NodeType::POINTER &&
                            canonicalFunctionType(info->type) == canonicalFunctionType(inferTypeName(value))) ||
                           value->type == NodeType::NULO);
@@ -722,12 +725,10 @@ void SemanticAnalyzer::visitVariableAssignment(const ASTNode *target, const ASTN
     }
 
     if (assigningAllocation) {
-        info->isAllocationHandle = true;
-        info->isAllocationReleased = false;
+        info->status = Status::Owned;
         if (info->isNarrowedAlias) {
             if (SymbolInfo* originalInfo = symbolTable.lookupOriginal(varName)) {
-                originalInfo->isAllocationHandle = true;
-                originalInfo->isAllocationReleased = false;
+                originalInfo->status = Status::Owned;
             }
         }
     }

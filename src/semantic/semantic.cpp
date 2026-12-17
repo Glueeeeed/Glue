@@ -153,7 +153,7 @@ void SemanticAnalyzer::visitDeclaration(const ASTNode* node) {
     std::string varType = typeNode->value;
     const bool directAllocation = valNode->type == NodeType::FUNCTION_CALL && valNode->value == "alloc";
     if (containsAllocationCall(valNode) && !directAllocation) {
-        expect("Compile Error: alloc<T> must be used directly to initialize a NuloPtr variable",
+        expect("Compile Error: alloc<T> must be used directly to initialize an OwnedPtr variable",
                valNode->line, valNode->column);
     }
     NodeType valueType = inferType(valNode);
@@ -161,13 +161,14 @@ void SemanticAnalyzer::visitDeclaration(const ASTNode* node) {
 
     if (valNode->type == NodeType::IDENTIFIER) {
         SymbolInfo* sourceInfo = symbolTable.lookup(valNode->value);
-        if (sourceInfo && sourceInfo->isAllocationHandle) {
-            expect("Compile Error: allocation handles cannot be copied. Use the original variable",
+        if (sourceInfo && sourceInfo->status == Status::Owned) {
+            expect("Compile Error: OwnedPtr cannot be copied. Use the original variable or move ownership",
                    valNode->line, valNode->column);
         }
     }
 
-    if (isPointerTypeName(varType) && !isSupportedPointerTypeName(varType)) {
+    if ((isPointerTypeName(varType) || isOwnedPointerTypeName(varType)) &&
+        !isSupportedPointerTypeName(varType)) {
         expect("Compile Error: pointers must point to a supported value type",
                typeNode->line, typeNode->column);
     }
@@ -183,8 +184,9 @@ void SemanticAnalyzer::visitDeclaration(const ASTNode* node) {
 
 
     bool compatibleType = isCompatible(varType, valueType);
-    if (isPointerTypeName(varType) || valueType == NodeType::POINTER) {
-        compatibleType = isPointerTypeName(varType) &&
+    if (isPointerTypeName(varType) || isOwnedPointerTypeName(varType) || valueType == NodeType::POINTER) {
+        const bool declaredPointerType = isPointerTypeName(varType) || isOwnedPointerTypeName(varType);
+        compatibleType = declaredPointerType &&
                          ((valueType == NodeType::POINTER &&
                            canonicalFunctionType(varType) == canonicalFunctionType(inferTypeName(valNode))) ||
                           valNode->type == NodeType::NULO);
@@ -215,7 +217,9 @@ void SemanticAnalyzer::visitDeclaration(const ASTNode* node) {
     info.stickyUsed = idNode->stickyUsed;
     info.isNullable = idNode->isNullable;
 
-    info.isAllocationHandle = valNode->type == NodeType::FUNCTION_CALL && valNode->value == "alloc";
+    if (isOwnedPointerTypeName(varType) || directAllocation) {
+        info.status = Status::Owned;
+    }
 
     if (!info.isNullable && valueIsNullable) {
         expect("Compile Error: cannot assign nullable value to non-nullable variable '" + varName + "' of type " + varTypeFormatted, valNode->line, valNode->column);
@@ -349,7 +353,7 @@ NodeType SemanticAnalyzer::inferType(const ASTNode* node) {
 
         case NodeType::IDENTIFIER: {
             if (SymbolInfo* info = symbolTable.lookup(node->value)) {
-                if (info->isAllocationReleased) {
+                if (info->status == Status::Released) {
                     expect("Compile Error: allocation handle '" + node->value + "' was used after free",
                            node->line, node->column);
                 }
@@ -373,7 +377,9 @@ NodeType SemanticAnalyzer::inferType(const ASTNode* node) {
                     return mapStringToNodeType(info->elementType);
                 }
                 if (info && !info->isNullable && isSupportedPointerTypeName(info->type)) {
-                    node->resolvedTypeName = pointerElementTypeName(info->type);
+                    node->resolvedTypeName = isOwnedPointerTypeName(info->type)
+                                                 ? ownedPointerElementTypeName(info->type)
+                                                 : pointerElementTypeName(info->type);
                     return mapStringToNodeType(node->resolvedTypeName);
                 }
             }
@@ -462,7 +468,8 @@ std::string SemanticAnalyzer::inferTypeName(const ASTNode* node) {
 
 
 bool SemanticAnalyzer::isCompatible(const std::string& declaredType, NodeType valueType) {
-    if (isSupportedPointerTypeName(declaredType) && valueType == NodeType::POINTER) return true;
+    if (isPointerTypeName(declaredType) && isSupportedPointerTypeName(declaredType) &&
+        valueType == NodeType::POINTER) return true;
     if (declaredType == "byte" && (valueType == NodeType::NUMBER_BYTE || valueType == NodeType::NULO)) return true;
     if (declaredType == "small" && (valueType == NodeType::NUMBER_SMALL || valueType == NodeType::NULO)) return true;
     if (declaredType == "int" && (valueType == NodeType::NUMBER || valueType == NodeType::NULO)) return true;
@@ -637,7 +644,7 @@ SymbolInfo* SemanticAnalyzer::visitFunctionCall(const ASTNode* node) {
                    node->children[0]->line, node->children[0]->column);
         }
 
-        node->resolvedTypeName = "Ptr<" + elementType + ">";
+        node->resolvedTypeName = "OwnedPtr<" + elementType + ">";
         builtinAllocationInfo = SymbolInfo{};
         builtinAllocationInfo.type = node->resolvedTypeName;
         builtinAllocationInfo.isNullable = true;
@@ -646,7 +653,7 @@ SymbolInfo* SemanticAnalyzer::visitFunctionCall(const ASTNode* node) {
 
     if (funcName == "free") {
         if (node->children.size() != 1) {
-            expect("Compile Error: free expects exactly one NuloPtr allocation handle",
+            expect("Compile Error: free expects exactly one OwnedPtr allocation handle",
                    node->line, node->column);
         }
 
@@ -664,19 +671,23 @@ SymbolInfo* SemanticAnalyzer::visitFunctionCall(const ASTNode* node) {
             expect("Compile Error: variable '" + argument->value + "' is not declared in this scope",
                    argument->line, argument->column);
         }
-        if (!isSupportedPointerTypeName(handle->type) || !handle->isAllocationHandle) {
-            expect("Compile Error: free can only release a NuloPtr returned by alloc<T>",
+        if (!isOwnedPointerTypeName(handle->type) || !isSupportedPointerTypeName(handle->type)) {
+            expect("Compile Error: free can only release an OwnedPtr",
                    argument->line, argument->column);
         }
-        if (handle->isAllocationReleased) {
+        if (handle->status == Status::Released) {
             expect("Compile Error: allocation handle '" + argument->value + "' was already freed",
                    argument->line, argument->column);
         }
+        if (handle->status != Status::Owned) {
+            expect("Compile Error: free can only release an OwnedPtr",
+                   argument->line, argument->column);
+        }
 
-        handle->isAllocationReleased = true;
+        handle->status = Status::Released;
         if (handle->isNarrowedAlias) {
             if (SymbolInfo* originalHandle = symbolTable.lookupOriginal(argument->value)) {
-                originalHandle->isAllocationReleased = true;
+                originalHandle->status = Status::Released;
             }
         }
         return nullptr;
@@ -688,7 +699,7 @@ SymbolInfo* SemanticAnalyzer::visitFunctionCall(const ASTNode* node) {
                    argument->line, argument->column);
         }
         if (argument->type == NodeType::IDENTIFIER) {
-            if (SymbolInfo* info = symbolTable.lookup(argument->value); info && info->isAllocationHandle) {
+            if (SymbolInfo* info = symbolTable.lookup(argument->value); info && info->status == Status::Owned) {
                 expect("Compile Error: an alloc handle cannot be copied or passed to a function",
                        argument->line, argument->column);
             }

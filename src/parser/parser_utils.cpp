@@ -131,6 +131,10 @@ std::string Parser::parseTypeName(bool& isNullable) {
         }
         bool elementIsNullable = false;
         const std::string elementType = parseTypeName(elementIsNullable);
+        if (elementIsNullable) {
+            expect("Syntax Error: NuloPtr can only be used as the outermost pointer type",
+                   typeToken.filePath, typeToken.line, typeToken.column);
+        }
         isNullable = true;
         consume(TokenType::GREATER, "Syntax Error: expected '>' after pointer element type");
         return "OwnedPtr<" + elementType + ">";

@@ -14,7 +14,7 @@ llvm::Type *CodeGenerator::getLLVMType(const std::string &typeName, bool isNulla
     } else if (typeName == "double") baseType = builder.getDoubleTy();
     else if (typeName == "float") baseType = builder.getFloatTy();
     else if (typeName == "bool" || typeName == "boolean") baseType = builder.getInt1Ty();
-    else if (typeName == "string" || isPointerTypeName(typeName)) baseType = builder.getPtrTy();
+    else if (typeName == "string" || isPointerTypeName(typeName) || isOwnedPointerTypeName(typeName)) baseType = builder.getPtrTy();
     else baseType = builder.getVoidTy();
 
     if (isNullable) {

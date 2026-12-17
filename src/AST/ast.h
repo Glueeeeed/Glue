@@ -47,19 +47,46 @@ enum class NodeType {
     DEREFERENCE,
 };
 
+
+enum class Status {
+    Owned,
+    Moved,
+    Released,
+    None
+};
+
 inline bool isPointerTypeName(std::string_view typeName) {
     return typeName.size() >= 5 && typeName.substr(0, 4) == "Ptr<" && typeName.back() == '>';
 }
 
+inline bool isOwnedPointerTypeName(std::string_view typeName) {
+    return typeName.size() >= 10 &&
+           typeName.substr(0, 9) == "OwnedPtr<" &&
+           typeName.back() == '>';
+}
+
 inline std::string pointerElementTypeName(std::string_view pointerTypeName) {
+    if (isOwnedPointerTypeName(pointerTypeName)) {
+        return std::string(pointerTypeName.substr(9, pointerTypeName.size() - 10));
+    }
     if (!isPointerTypeName(pointerTypeName)) return {};
     return std::string(pointerTypeName.substr(4, pointerTypeName.size() - 5));
 }
 
+inline std::string ownedPointerElementTypeName(std::string_view pointerTypeName) {
+    if (!isOwnedPointerTypeName(pointerTypeName)) return {};
+    return std::string(pointerTypeName.substr(9, pointerTypeName.size() - 10));
+}
+
 inline bool isSupportedPointerTypeName(std::string_view typeName) {
-    if (!isPointerTypeName(typeName)) return false;
-    const std::string elementType = pointerElementTypeName(typeName);
-    if (isPointerTypeName(elementType)) return isSupportedPointerTypeName(elementType);
+    if (!isPointerTypeName(typeName) && !isOwnedPointerTypeName(typeName)) return false;
+
+    const std::string elementType = isOwnedPointerTypeName(typeName)
+                                        ? ownedPointerElementTypeName(typeName)
+                                        : pointerElementTypeName(typeName);
+    if (isPointerTypeName(elementType) || isOwnedPointerTypeName(elementType)) {
+        return isSupportedPointerTypeName(elementType);
+    }
     return elementType == "byte" || elementType == "small" || elementType == "int" ||
            elementType == "long" || elementType == "float" || elementType == "double" ||
            elementType == "bool" || elementType == "boolean" || elementType == "string";
@@ -68,6 +95,9 @@ inline bool isSupportedPointerTypeName(std::string_view typeName) {
 inline std::string canonicalFunctionType(std::string type) {
     if (!type.empty() && type.back() == '?') {
         type.pop_back();
+    }
+    if (isOwnedPointerTypeName(type)) {
+        return "OwnedPtr<" + canonicalFunctionType(ownedPointerElementTypeName(type)) + ">";
     }
     if (isPointerTypeName(type)) {
         return "Ptr<" + canonicalFunctionType(pointerElementTypeName(type)) + ">";

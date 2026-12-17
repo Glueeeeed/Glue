@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 #include <unordered_map>
+#include "AST/ast.h"
 
 struct SymbolInfo {
     std::string type;
@@ -17,8 +18,7 @@ struct SymbolInfo {
     std::string value;
     mutable bool stickyUsed = false;
     bool isArray = false;
-    bool isAllocationHandle = false;
-    bool isAllocationReleased = false;
+    Status status = Status::None;
     bool isNarrowedAlias = false;
     std::string elementType;
     std::string declarationFilePath;
