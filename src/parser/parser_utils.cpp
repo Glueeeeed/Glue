@@ -80,7 +80,7 @@ std::pair<std::string, std::string> Parser::parseFunctionHeader() {
 bool Parser::isTypeStart(const Token& token) const {
     return token.type == TokenType::TYPE ||
            (token.type == TokenType::IDENTIFIER && token.value == "Ptr") ||
-           (token.type == TokenType::IDENTIFIER && token.value == "NuloPtr");
+           (token.type == TokenType::IDENTIFIER && token.value == "NuloPtr") || (token.type == TokenType::IDENTIFIER && token.value == "OwnedPtr");
 }
 
 std::string Parser::parseTypeName(bool& isNullable) {
@@ -122,6 +122,19 @@ std::string Parser::parseTypeName(bool& isNullable) {
         consume(TokenType::GREATER, "Syntax Error: expected '>' after pointer element type");
         isNullable = true;
         return "Ptr<" + elementType + ">";
+    } else if (typeToken.type == TokenType::IDENTIFIER && typeToken.value == "OwnedPtr") {
+        nextToken();
+        consume(TokenType::LESS, "Syntax Error: expected '<' after 'OwnedPtr'");
+        if (!isTypeStart(currentToken())) {
+            expect("Syntax Error: expected an element type inside 'OwnedPtr<...>'", currentToken().filePath,
+                   currentToken().line, currentToken().column);
+        }
+        bool elementIsNullable = false;
+        const std::string elementType = parseTypeName(elementIsNullable);
+        isNullable = true;
+        consume(TokenType::GREATER, "Syntax Error: expected '>' after pointer element type");
+        return "OwnedPtr<" + elementType + ">";
+
     }
 
     expect("Syntax Error: expected a type name", typeToken.filePath, typeToken.line, typeToken.column);
