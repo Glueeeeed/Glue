@@ -17,6 +17,7 @@ struct namedValuesStruct {
     llvm::AllocaInst* pointer;
     NodeType nodeType;
     bool isNullable = false;
+    bool isOwnedPtr = false;
     int initializedCount = 0;
 };
 
@@ -79,9 +80,12 @@ class CodeGenerator {
 
     // utils  
     llvm::Value* toBool(llvm::Value* val);
-    llvm::Type* getLLVMType(const std::string& typeName, bool isNullable = false);
+    llvm::Type* getLLVMType(const std::string& typeName, bool isNullable = false, bool isOwnedPtr = false);
+    bool isOwnedPointerLLVMType(llvm::Type* type) const;
+    llvm::Value* getNullableHasValue(llvm::Value* value);
+    llvm::Value* getNullablePayload(llvm::Value* value);
     llvm::Value* makeNullableValue(llvm::Type* nullableType, bool hasValue, llvm::Value* innerValue,
-                                   const std::string& reason = "");
+                                   const std::string& reason = "", llvm::Value* capacity = nullptr);
     llvm::StructType* getExternalNullableLLVMType(const std::string& typeName);
     llvm::Value* marshalExternalNullable(const std::string& typeName, llvm::Value* nullableValue);
     llvm::Value* unmarshalExternalNullable(const std::string& typeName, llvm::Value* externalValue);

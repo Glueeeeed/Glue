@@ -474,16 +474,7 @@ void CodeGenerator::generate(const ASTNode *node) {
 void CodeGenerator::visitIfStatement(const ASTNode *node) {
     llvm::Value *condVal = visitExpression(node->children[0].get());
     if (!condVal) return;
-
-    if (condVal->getType()->isStructTy()) {
-        condVal = builder.CreateExtractValue(condVal, 0, "has_val");
-    } else if (condVal->getType()->isFloatingPointTy()) {
-        condVal = builder.CreateFCmpONE(condVal, llvm::ConstantFP::get(condVal->getType(), 0.0), "ifcond");
-    } else if (condVal->getType()->isIntegerTy() && !condVal->getType()->isIntegerTy(1)) {
-        condVal = builder.CreateIsNotNull(condVal, "ifcond");
-    } else if (condVal->getType()->isPointerTy()) {
-        condVal = builder.CreateIsNotNull(condVal, "ifcond");
-    }
+    condVal = toBool(condVal);
 
     llvm::Function *func = builder.GetInsertBlock()->getParent();
     llvm::BasicBlock *thenBB = llvm::BasicBlock::Create(context, "then", func);
@@ -526,16 +517,7 @@ void CodeGenerator::visitWhileStatement(const ASTNode *node) {
     builder.SetInsertPoint(condBB);
     llvm::Value *condVal = visitExpression(node->children[0].get());
     if (!condVal) return;
-
-    if (condVal->getType()->isStructTy()) {
-        condVal = builder.CreateExtractValue(condVal, 0, "has_val");
-    } else if (condVal->getType()->isFloatingPointTy()) {
-        condVal = builder.CreateFCmpONE(condVal, llvm::ConstantFP::get(condVal->getType(), 0.0), "whilecond");
-    } else if (condVal->getType()->isIntegerTy() && !condVal->getType()->isIntegerTy(1)) {
-        condVal = builder.CreateIsNotNull(condVal, "whilecond");
-    } else if (condVal->getType()->isPointerTy()) {
-        condVal = builder.CreateIsNotNull(condVal, "whilecond");
-    }
+    condVal = toBool(condVal);
 
     builder.CreateCondBr(condVal, bodyBB, endBB);
 
@@ -588,7 +570,7 @@ void CodeGenerator::visitArrayDeclaration(const ASTNode *node) {
     }
 
     if (!namedValuesStack.empty()) {
-        namedValuesStack.back()[arrName] = {allocaInst, getNodeType(typeName), isNullable, initCount};
+        namedValuesStack.back()[arrName] = {allocaInst, getNodeType(typeName), isNullable, false, initCount};
     }
 
 
@@ -602,10 +584,11 @@ void CodeGenerator::visitDeclaration(const ASTNode *node) {
 
     std::string varName = idNode->value;
     std::string typeName = typeNode->value;
-    bool isNullable = idNode->isNullable;
+    const bool isOwnedPtr = isOwnedPointerTypeName(typeName);
+    bool isNullable = idNode->isNullable || isOwnedPtr;
 
 
-    llvm::Type *varType = getLLVMType(typeName, isNullable);
+    llvm::Type *varType = getLLVMType(typeName, isNullable, isOwnedPtr);
     auto *allocaInst = createEntryAlloca(currentFunction, builder, varType, varName);
 
     if (valNode->type == NodeType::NULO && isNullable) {
@@ -644,7 +627,7 @@ void CodeGenerator::visitDeclaration(const ASTNode *node) {
     }
 
     if (!namedValuesStack.empty()) {
-        namedValuesStack.back()[varName] = {allocaInst, getNodeType(typeName), isNullable};
+        namedValuesStack.back()[varName] = {allocaInst, getNodeType(typeName), isNullable, isOwnedPtr};
     }
 }
 
@@ -657,7 +640,7 @@ void CodeGenerator::visitAssignment(const ASTNode *node) {
         llvm::Value* value = visitExpression(valNode);
         if (!pointer || !value) return;
         if (pointer->getType()->isStructTy()) {
-            pointer = builder.CreateExtractValue(pointer, 1, "ptr.deref");
+            pointer = getNullablePayload(pointer);
         }
         namedValuesStruct targetInfo{};
         targetInfo.nodeType = getNodeType(idNode->resolvedTypeName);
@@ -705,7 +688,9 @@ llvm::Value *CodeGenerator::visitFunction(const ASTNode *node) {
 
 
     if (functionName == "alloc") {
-        llvm::Type *nullableType = getLLVMType(node->resolvedTypeName, true);
+        llvm::Type *ownerType = getLLVMType(node->resolvedTypeName, true, true);
+        auto* ownerStruct = llvm::cast<llvm::StructType>(ownerType);
+        llvm::Type* capacityType = ownerStruct->getElementType(1);
         llvm::Type *elementType = getLLVMType(node->typeArgumentName);
         const uint64_t elementSize = module->getDataLayout().getTypeAllocSize(elementType).getFixedValue();
         llvm::IntegerType *sizeType = module->getDataLayout().getIntPtrType(context);
@@ -742,20 +727,27 @@ llvm::Value *CodeGenerator::visitFunction(const ASTNode *node) {
             "malloc", llvm::FunctionType::get(builder.getPtrTy(), {sizeType}, false));
         llvm::Value *address = builder.CreateCall(mallocFunction, {byteCount}, "alloc.address");
         llvm::Value *hasValue = builder.CreateIsNotNull(address, "alloc.succeeded");
-        llvm::Value *allocatedValue = llvm::UndefValue::get(nullableType);
-        allocatedValue = builder.CreateInsertValue(allocatedValue, hasValue, 0);
-        allocatedValue = builder.CreateInsertValue(allocatedValue, address, 1);
-        allocatedValue = builder.CreateInsertValue(allocatedValue, builder.CreateGlobalString(""), 2);
+        llvm::Value *ownedAddress = builder.CreateSelect(
+            hasValue, address, llvm::ConstantPointerNull::get(builder.getPtrTy()), "alloc.owner.address");
+        llvm::Value *ownedCapacity = sizeCount;
+        if (ownedCapacity->getType() != capacityType) {
+            ownedCapacity = builder.CreateIntCast(ownedCapacity, capacityType, false, "alloc.owner.capacity.cast");
+        }
+        ownedCapacity = builder.CreateSelect(
+            hasValue, ownedCapacity, llvm::ConstantInt::get(capacityType, 0), "alloc.owner.capacity");
+        llvm::Value *allocatedValue = llvm::PoisonValue::get(ownerType);
+        allocatedValue = builder.CreateInsertValue(allocatedValue, ownedAddress, 0);
+        allocatedValue = builder.CreateInsertValue(allocatedValue, ownedCapacity, 1);
         builder.CreateBr(mergeBlock);
         llvm::BasicBlock *allocatedEnd = builder.GetInsertBlock();
 
         builder.SetInsertPoint(emptyBlock);
-        llvm::Value *emptyValue = makeNullableValue(nullableType, false, nullptr);
+        llvm::Value *emptyValue = makeNullableValue(ownerType, false, nullptr);
         builder.CreateBr(mergeBlock);
         llvm::BasicBlock *emptyEnd = builder.GetInsertBlock();
 
         builder.SetInsertPoint(mergeBlock);
-        llvm::PHINode *result = builder.CreatePHI(nullableType, 2, "alloc.result.value");
+        llvm::PHINode *result = builder.CreatePHI(ownerType, 2, "alloc.result.value");
         result->addIncoming(allocatedValue, allocatedEnd);
         result->addIncoming(emptyValue, emptyEnd);
         return result;
@@ -770,10 +762,10 @@ llvm::Value *CodeGenerator::visitFunction(const ASTNode *node) {
             expect("Compile Error: free target '" + argument->value + "' has no runtime storage");
         }
 
-        llvm::Value *nullableValue = builder.CreateLoad(
-            variable->pointer->getAllocatedType(), variable->pointer, "free.nullable");
-        llvm::Value *hasValue = builder.CreateExtractValue(nullableValue, 0, "free.has_value");
-        llvm::Value *address = builder.CreateExtractValue(nullableValue, 1, "free.address");
+        llvm::Value *ownerValue = builder.CreateLoad(
+            variable->pointer->getAllocatedType(), variable->pointer, "free.owner");
+        llvm::Value *hasValue = getNullableHasValue(ownerValue);
+        llvm::Value *address = getNullablePayload(ownerValue);
         llvm::Function *currentFunction = builder.GetInsertBlock()->getParent();
         llvm::BasicBlock *releaseBlock = llvm::BasicBlock::Create(context, "free.present", currentFunction);
         llvm::BasicBlock *mergeBlock = llvm::BasicBlock::Create(context, "free.done", currentFunction);
@@ -1048,7 +1040,7 @@ llvm::Value *CodeGenerator::visitExpression(const ASTNode *node) {
             llvm::Value* pointer = visitExpression(node->children[0].get());
             if (!pointer) return nullptr;
             if (pointer->getType()->isStructTy()) {
-                pointer = builder.CreateExtractValue(pointer, 1, "ptr.deref");
+                pointer = getNullablePayload(pointer);
             }
             const std::string pointerType = node->children[0]->resolvedTypeName;
             llvm::Type* elementType = getLLVMType(pointerElementTypeName(pointerType));
@@ -1071,11 +1063,13 @@ llvm::Value *CodeGenerator::visitExpression(const ASTNode *node) {
             llvm::Value *R = visitExpression(rightNode);
             if (!L || !R) return nullptr;
 
-            if (L->getType()->isStructTy() && isPointerTypeName(leftNode->resolvedTypeName)) {
-                L = builder.CreateExtractValue(L, 1, "unboxed_ptr_l");
+            if (L->getType()->isStructTy() &&
+                (isPointerTypeName(leftNode->resolvedTypeName) || isOwnedPointerTypeName(leftNode->resolvedTypeName))) {
+                L = getNullablePayload(L);
             }
-            if (R->getType()->isStructTy() && isPointerTypeName(rightNode->resolvedTypeName)) {
-                R = builder.CreateExtractValue(R, 1, "unboxed_ptr_r");
+            if (R->getType()->isStructTy() &&
+                (isPointerTypeName(rightNode->resolvedTypeName) || isOwnedPointerTypeName(rightNode->resolvedTypeName))) {
+                R = getNullablePayload(R);
             }
 
             if (L->getType()->isPointerTy() || R->getType()->isPointerTy()) {
@@ -1226,14 +1220,14 @@ llvm::Value *CodeGenerator::visitArrayElementAddress(const ASTNode *node) {
     }
 
     const std::string pointerType = arrayNode->resolvedTypeName;
-    if (!isPointerTypeName(pointerType)) {
+    if (!isPointerTypeName(pointerType) && !isOwnedPointerTypeName(pointerType)) {
         expect("Compile Error: indexed value is not an array or pointer");
         return nullptr;
     }
     llvm::Type *elementType = getLLVMType(pointerElementTypeName(pointerType));
     llvm::Value *basePointer = builder.CreateLoad(allocType, var->pointer, arrayName + ".data");
     if (basePointer->getType()->isStructTy()) {
-        basePointer = builder.CreateExtractValue(basePointer, 1, "ptr.arr.data");
+        basePointer = getNullablePayload(basePointer);
     }
     return builder.CreateGEP(elementType, basePointer, indexVal, "ptr.arr.gep");
 }

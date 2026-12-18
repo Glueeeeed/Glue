@@ -1,7 +1,14 @@
 #include "AST/ast.h"
 #include "codegen.h"
 
-llvm::Type *CodeGenerator::getLLVMType(const std::string &typeName, bool isNullable) {
+llvm::Type *CodeGenerator::getLLVMType(const std::string &typeName, bool isNullable, bool isOwnedPtr ) {
+    if (isOwnedPtr || isOwnedPointerTypeName(typeName)) {
+        llvm::IntegerType* capacityType = module
+                                               ? module->getDataLayout().getIntPtrType(context)
+                                               : builder.getInt64Ty();
+        return llvm::StructType::get(context, {builder.getPtrTy(), capacityType});
+    }
+
     llvm::Type *baseType = nullptr;
     if (typeName == "int") {
         baseType = builder.getInt32Ty();
@@ -14,7 +21,7 @@ llvm::Type *CodeGenerator::getLLVMType(const std::string &typeName, bool isNulla
     } else if (typeName == "double") baseType = builder.getDoubleTy();
     else if (typeName == "float") baseType = builder.getFloatTy();
     else if (typeName == "bool" || typeName == "boolean") baseType = builder.getInt1Ty();
-    else if (typeName == "string" || isPointerTypeName(typeName) || isOwnedPointerTypeName(typeName)) baseType = builder.getPtrTy();
+    else if (typeName == "string" || isPointerTypeName(typeName)) baseType = builder.getPtrTy();
     else baseType = builder.getVoidTy();
 
     if (isNullable) {
@@ -23,32 +30,107 @@ llvm::Type *CodeGenerator::getLLVMType(const std::string &typeName, bool isNulla
     return baseType;
 }
 
+bool CodeGenerator::isOwnedPointerLLVMType(llvm::Type* type) const {
+    auto* structType = llvm::dyn_cast_or_null<llvm::StructType>(type);
+    return structType && structType->getNumElements() == 2 &&
+           structType->getElementType(0)->isPointerTy() &&
+           structType->getElementType(1)->isIntegerTy();
+}
+
+llvm::Value* CodeGenerator::getNullableHasValue(llvm::Value* value) {
+    if (!value) return nullptr;
+    if (isOwnedPointerLLVMType(value->getType())) {
+        llvm::Value* address = builder.CreateExtractValue(value, 0, "owned.address");
+        return builder.CreateIsNotNull(address, "owned.has_value");
+    }
+    if (value->getType()->isStructTy()) {
+        return builder.CreateExtractValue(value, 0, "has_value");
+    }
+    if (value->getType()->isPointerTy()) {
+        return builder.CreateIsNotNull(value, "has_value");
+    }
+    return nullptr;
+}
+
+llvm::Value* CodeGenerator::getNullablePayload(llvm::Value* value) {
+    if (!value) return nullptr;
+    if (value->getType()->isStructTy()) {
+        return builder.CreateExtractValue(value, isOwnedPointerLLVMType(value->getType()) ? 0 : 1,
+                                          "nullable.payload");
+    }
+    return value;
+}
+
 llvm::Value* CodeGenerator::makeNullableValue(llvm::Type* nullableType, bool hasValue, llvm::Value* innerValue,
-                                               const std::string& reason) {
+                                               const std::string& reason, llvm::Value* capacity) {
     auto* structType = llvm::cast<llvm::StructType>(nullableType);
+
+    if (isOwnedPointerLLVMType(structType)) {
+        llvm::Type* addressType = structType->getElementType(0);
+        llvm::Type* capacityType = structType->getElementType(1);
+        llvm::Value* address = hasValue && innerValue
+                                   ? innerValue
+                                   : llvm::ConstantPointerNull::get(llvm::cast<llvm::PointerType>(addressType));
+        if (address->getType() != addressType) {
+            address = builder.CreateBitCast(address, addressType, "owned.address.cast");
+        }
+        if (!capacity) {
+            capacity = llvm::ConstantInt::get(capacityType, 0);
+        } else if (capacity->getType() != capacityType) {
+            capacity = builder.CreateIntCast(capacity, capacityType, false, "owned.capacity.cast");
+        }
+
+        llvm::Value* owner = llvm::PoisonValue::get(nullableType);
+        owner = builder.CreateInsertValue(owner, address, 0);
+        owner = builder.CreateInsertValue(owner, hasValue ? capacity : llvm::ConstantInt::get(capacityType, 0), 1);
+        return owner;
+    }
+
     if (!innerValue) {
         innerValue = llvm::Constant::getNullValue(structType->getElementType(1));
     }
 
-    llvm::Value* value = llvm::UndefValue::get(nullableType);
+    llvm::Value* value = llvm::PoisonValue::get(nullableType);
     value = builder.CreateInsertValue(value, builder.getInt1(hasValue), 0);
     value = builder.CreateInsertValue(value, innerValue, 1);
-    value = builder.CreateInsertValue(value, builder.CreateGlobalString(reason), 2);
+
+    if (structType->getNumElements() > 2) {
+        llvm::Value* reasonVal = builder.CreateGlobalString(reason);
+        value = builder.CreateInsertValue(value, reasonVal, 2);
+    }
+
+    if (structType->getNumElements() > 3) {
+        if (!capacity) {
+            capacity = llvm::Constant::getNullValue(structType->getElementType(3));
+        }
+        value = builder.CreateInsertValue(value, capacity, 3);
+    }
+
     return value;
 }
 
 llvm::StructType* CodeGenerator::getExternalNullableLLVMType(const std::string& typeName) {
     llvm::Type* valueType = (typeName == "bool" || typeName == "boolean")
                                 ? builder.getInt8Ty()
-                                : getLLVMType(typeName);
-    return llvm::StructType::get(context, {builder.getInt8Ty(), valueType, builder.getPtrTy()});
+                                : isOwnedPointerTypeName(typeName) ? builder.getPtrTy() : getLLVMType(typeName);
+    return llvm::StructType::get(context, {builder.getInt8Ty(), valueType, builder.getPtrTy(), builder.getInt64Ty()});
 }
 
 llvm::Value* CodeGenerator::marshalExternalNullable(const std::string& typeName, llvm::Value* nullableValue) {
     llvm::StructType* externalType = getExternalNullableLLVMType(typeName);
-    llvm::Value* hasValue = builder.CreateExtractValue(nullableValue, 0, "external_has_value");
-    llvm::Value* innerValue = builder.CreateExtractValue(nullableValue, 1, "external_value");
-    llvm::Value* reason = builder.CreateExtractValue(nullableValue, 2, "external_reason");
+    const bool isOwnedPointer = isOwnedPointerLLVMType(nullableValue->getType());
+    llvm::Value* hasValue = getNullableHasValue(nullableValue);
+    llvm::Value* innerValue = getNullablePayload(nullableValue);
+    llvm::Value* reason = isOwnedPointer
+                              ? builder.CreateGlobalString("")
+                              : builder.CreateExtractValue(nullableValue, 2, "external_reason");
+    llvm::Value* size = llvm::ConstantInt::get(builder.getInt64Ty(), 0);
+    if (isOwnedPointer) {
+        size = builder.CreateExtractValue(nullableValue, 1, "external_capacity");
+        if (size->getType() != builder.getInt64Ty()) {
+            size = builder.CreateIntCast(size, builder.getInt64Ty(), false, "external_capacity_cast");
+        }
+    }
 
     hasValue = builder.CreateZExt(hasValue, builder.getInt8Ty(), "external_has_value_byte");
     llvm::Type* externalValueType = externalType->getElementType(1);
@@ -62,6 +144,7 @@ llvm::Value* CodeGenerator::marshalExternalNullable(const std::string& typeName,
     externalValue = builder.CreateInsertValue(externalValue, hasValue, 0);
     externalValue = builder.CreateInsertValue(externalValue, innerValue, 1);
     externalValue = builder.CreateInsertValue(externalValue, reason, 2);
+    externalValue = builder.CreateInsertValue(externalValue, size, 3);
     return externalValue;
 }
 
@@ -70,6 +153,26 @@ llvm::Value* CodeGenerator::unmarshalExternalNullable(const std::string& typeNam
     llvm::Value* hasValue = builder.CreateICmpNE(hasValueByte, builder.getInt8(0), "external_has_value_bool");
     llvm::Value* innerValue = builder.CreateExtractValue(externalValue, 1, "external_value");
     llvm::Value* reason = builder.CreateExtractValue(externalValue, 2, "external_reason");
+    llvm::Value* size = builder.CreateExtractValue(externalValue, 3, "external_capacity");
+
+    if (isOwnedPointerTypeName(typeName)) {
+        llvm::Type* ownerType = getLLVMType(typeName, true);
+        llvm::StructType* ownerStruct = llvm::cast<llvm::StructType>(ownerType);
+        llvm::Type* capacityType = ownerStruct->getElementType(1);
+        if (size->getType() != capacityType) {
+            size = builder.CreateIntCast(size, capacityType, false, "external_capacity_cast");
+        }
+        llvm::Value* emptyAddress = llvm::ConstantPointerNull::get(builder.getPtrTy());
+        llvm::Value* hasAddress = builder.CreateAnd(
+            hasValue, builder.CreateIsNotNull(innerValue, "external_owner_present"), "external_owner_has_value");
+        llvm::Value* address = builder.CreateSelect(hasAddress, innerValue, emptyAddress, "external_owner_address");
+        llvm::Value* capacity = builder.CreateSelect(
+            hasAddress, size, llvm::ConstantInt::get(capacityType, 0), "external_owner_capacity");
+        llvm::Value* owner = llvm::PoisonValue::get(ownerType);
+        owner = builder.CreateInsertValue(owner, address, 0);
+        owner = builder.CreateInsertValue(owner, capacity, 1);
+        return owner;
+    }
 
     if (typeName == "bool" || typeName == "boolean") {
         innerValue = builder.CreateICmpNE(innerValue, builder.getInt8(0), "external_bool_value");
@@ -113,7 +216,7 @@ llvm::Value *CodeGenerator::toBool(llvm::Value *val) {
         return val;
     }
     if (ty->isStructTy()) {
-        return builder.CreateExtractValue(val, 0, "has_val");
+        return getNullableHasValue(val);
     }
     if (ty->isFloatingPointTy()) {
         return builder.CreateFCmpONE(val, llvm::ConstantFP::get(ty, 0.0), "tobool");
@@ -169,7 +272,8 @@ void CodeGenerator::visitParameters(const ASTNode *paramsNode, llvm::Function *f
         llvm::AllocaInst *allocaInst = createEntryAlloca(func, builder, argLLVMType, pName);
         builder.CreateStore(&arg, allocaInst);
 
-        namedValuesStack.back()[pName] = {allocaInst, getNodeType(pType), isNullable};
+        const bool isOwnedPtr = isOwnedPointerTypeName(pType);
+        namedValuesStack.back()[pName] = {allocaInst, getNodeType(pType), isNullable || isOwnedPtr, isOwnedPtr};
     }
 }
 
@@ -205,14 +309,14 @@ void CodeGenerator::visitArrayElementAssignment(const ASTNode *target, const AST
         gepPtr = builder.CreateGEP(allocType, var->pointer, {builder.getInt32(0), indexVal}, "arr.gep");
     } else {
         const std::string pointerType = arrayNode->resolvedTypeName;
-        if (!isPointerTypeName(pointerType)) {
+        if (!isPointerTypeName(pointerType) && !isOwnedPointerTypeName(pointerType)) {
             expect("Compile Error: indexed value is not an array or pointer");
             return;
         }
         elementType = getLLVMType(pointerElementTypeName(pointerType));
         llvm::Value *basePointer = builder.CreateLoad(allocType, var->pointer, arrayName + ".data");
         if (basePointer->getType()->isStructTy()) {
-            basePointer = builder.CreateExtractValue(basePointer, 1, "ptr.arr.data");
+            basePointer = getNullablePayload(basePointer);
         }
         gepPtr = builder.CreateGEP(elementType, basePointer, indexVal, "ptr.arr.gep");
     }
@@ -596,7 +700,7 @@ llvm::Value *CodeGenerator::binaryExpressionComparison(const ASTNode *node) {
             const ASTNode *targetNode = isRightNulo ? leftNode : rightNode;
             llvm::Value *structVal = visitExpression(targetNode);
             if (structVal && structVal->getType()->isStructTy()) {
-                llvm::Value *hasVal = builder.CreateExtractValue(structVal, 0, "has_val");
+                llvm::Value *hasVal = getNullableHasValue(structVal);
                 return (node->value == "!=") ? hasVal : builder.CreateNot(hasVal, "is_nulo");
             }
         }
@@ -627,10 +731,10 @@ llvm::Value *CodeGenerator::binaryExpressionComparison(const ASTNode *node) {
     }
 
     if (leftValue->getType()->isStructTy()) {
-        leftValue = builder.CreateExtractValue(leftValue, 1, "unboxed_l");
+        leftValue = getNullablePayload(leftValue);
     }
     if (rightValue->getType()->isStructTy()) {
-        rightValue = builder.CreateExtractValue(rightValue, 1, "unboxed_r");
+        rightValue = getNullablePayload(rightValue);
     }
 
     bool isLeftFloatingPoint = leftValue->getType()->isFloatingPointTy();
