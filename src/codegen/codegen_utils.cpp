@@ -190,15 +190,16 @@ llvm::Value* CodeGenerator::unmarshalExternalNullable(const std::string& typeNam
     return nullable;
 }
 
-void CodeGenerator::emitBoundsCheck(llvm::Value *indexVal, llvm::Type *allocType) {
-    llvm::ArrayType *arrayType = llvm::cast<llvm::ArrayType>(allocType);
-    uint64_t arrLen = arrayType->getNumElements();
-    auto checkBoundsFunc = module->getOrInsertFunction(
+void CodeGenerator::emitBoundsCheck(llvm::Value* index, llvm::Value* length) {
+    auto check = module->getOrInsertFunction(
         "glue_check_bounds",
-        llvm::FunctionType::get(builder.getVoidTy(), {builder.getInt64Ty(), builder.getInt64Ty()}, false));
-    llvm::Value *index64 = builder.CreateSExt(indexVal, builder.getInt64Ty(), "arr.idx64");
-    llvm::Value *len64 = builder.getInt64(arrLen);
-    builder.CreateCall(checkBoundsFunc, {index64, len64});
+        llvm::FunctionType::get(builder.getVoidTy(),
+                                {builder.getInt64Ty(), builder.getInt64Ty()}, false));
+
+    auto* i64 = builder.getInt64Ty();
+    llvm::Value* index64 = builder.CreateIntCast(index, i64, true, "bounds.index");
+    llvm::Value* length64 = builder.CreateIntCast(length, i64, false, "bounds.length");
+    builder.CreateCall(check, {index64, length64});
 }
 
 void CodeGenerator::emitDivisionByZeroCheck(llvm::Value *divisor) {
@@ -291,20 +292,12 @@ void CodeGenerator::visitArrayElementAssignment(const ASTNode *target, const AST
     llvm::Value *indexVal = visitExpression(indexNode);
     if (!indexVal) return;
 
-    if (indexVal->getType()->isIntegerTy() && !indexVal->getType()->isIntegerTy(32)) {
-        if (indexVal->getType()->getIntegerBitWidth() < 32) {
-            indexVal = builder.CreateSExt(indexVal, builder.getInt32Ty(), "arr.idx.ext");
-        } else {
-            indexVal = builder.CreateTrunc(indexVal, builder.getInt32Ty(), "arr.idx.trunc");
-        }
-    }
-
     llvm::Type *allocType = var->pointer->getAllocatedType();
     llvm::Value *gepPtr = nullptr;
     llvm::Type *elementType = nullptr;
     if (allocType->isArrayTy()) {
-        emitBoundsCheck(indexVal, allocType);
         auto *arrayType = llvm::cast<llvm::ArrayType>(allocType);
+        emitBoundsCheck(indexVal, builder.getInt64(arrayType->getNumElements()));
         elementType = arrayType->getElementType();
         gepPtr = builder.CreateGEP(allocType, var->pointer, {builder.getInt32(0), indexVal}, "arr.gep");
     } else {
@@ -314,10 +307,12 @@ void CodeGenerator::visitArrayElementAssignment(const ASTNode *target, const AST
             return;
         }
         elementType = getLLVMType(pointerElementTypeName(pointerType));
-        llvm::Value *basePointer = builder.CreateLoad(allocType, var->pointer, arrayName + ".data");
-        if (basePointer->getType()->isStructTy()) {
-            basePointer = getNullablePayload(basePointer);
+        llvm::Value *pointerValue = builder.CreateLoad(allocType, var->pointer, arrayName + ".data");
+        if (isOwnedPointerTypeName(pointerType)) {
+            llvm::Value *capacity = builder.CreateExtractValue(pointerValue, 1, "owner.capacity");
+            emitBoundsCheck(indexVal, capacity);
         }
+        llvm::Value *basePointer = getNullablePayload(pointerValue);
         gepPtr = builder.CreateGEP(elementType, basePointer, indexVal, "ptr.arr.gep");
     }
 

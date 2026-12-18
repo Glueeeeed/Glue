@@ -1205,17 +1205,10 @@ llvm::Value *CodeGenerator::visitArrayElementAddress(const ASTNode *node) {
     llvm::Value *indexVal = visitExpression(indexNode);
     if (!indexVal) return nullptr;
 
-    if (indexVal->getType()->isIntegerTy() && !indexVal->getType()->isIntegerTy(32)) {
-        if (indexVal->getType()->getIntegerBitWidth() < 32) {
-            indexVal = builder.CreateSExt(indexVal, builder.getInt32Ty(), "arr.idx.ext");
-        } else {
-            indexVal = builder.CreateTrunc(indexVal, builder.getInt32Ty(), "arr.idx.trunc");
-        }
-    }
-
     llvm::Type *allocType = var->pointer->getAllocatedType();
     if (allocType->isArrayTy()) {
-        emitBoundsCheck(indexVal, allocType);
+        auto *arrayType = llvm::cast<llvm::ArrayType>(allocType);
+        emitBoundsCheck(indexVal, builder.getInt64(arrayType->getNumElements()));
         return builder.CreateGEP(allocType, var->pointer, {builder.getInt32(0), indexVal}, "arr.gep");
     }
 
@@ -1225,10 +1218,13 @@ llvm::Value *CodeGenerator::visitArrayElementAddress(const ASTNode *node) {
         return nullptr;
     }
     llvm::Type *elementType = getLLVMType(pointerElementTypeName(pointerType));
-    llvm::Value *basePointer = builder.CreateLoad(allocType, var->pointer, arrayName + ".data");
-    if (basePointer->getType()->isStructTy()) {
-        basePointer = getNullablePayload(basePointer);
+    llvm::Value *pointerValue = builder.CreateLoad(allocType, var->pointer, arrayName + ".data");
+    if (isOwnedPointerTypeName(pointerType)) {
+        llvm::Value *capacity = builder.CreateExtractValue(pointerValue, 1, "owner.capacity");
+        emitBoundsCheck(indexVal, capacity);
     }
+    llvm::Value *basePointer = getNullablePayload(pointerValue);
+
     return builder.CreateGEP(elementType, basePointer, indexVal, "ptr.arr.gep");
 }
 
