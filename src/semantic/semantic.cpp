@@ -357,6 +357,10 @@ NodeType SemanticAnalyzer::inferType(const ASTNode* node) {
                     expect("Compile Error: allocation handle '" + node->value + "' was used after free",
                            node->line, node->column);
                 }
+                if (info->status == Status::Moved) {
+                    expect("Compile Error: allocation handle '" + node->value + "' was used after move",
+                           node->line, node->column);
+                }
                 node->resolvedTypeName = info->type;
                 return mapStringToNodeType(info->type);
             }
@@ -693,6 +697,66 @@ SymbolInfo* SemanticAnalyzer::visitFunctionCall(const ASTNode* node) {
         return nullptr;
     }
 
+
+    if (funcName == "move") {
+        if (node->children.size() != 1) {
+            expect("Compile Error: move expects exactly one OwnedPtr allocation handle");
+            return nullptr;
+        }
+        const ASTNode* argument = node->children[0].get();
+
+        if (argument->type != NodeType::IDENTIFIER) {
+            expect("Compile Error: move accepts only an allocation variable",
+                   argument->line, argument->column);
+            return nullptr;
+        }
+        SymbolInfo* handle = symbolTable.lookup(argument->value);
+
+        if (!handle) {
+            expect("Compile Error: variable '" + argument->value + "' is not declared in this scope",
+                   argument->line, argument->column);
+            return nullptr;
+        }
+        if (!isOwnedPointerTypeName(handle->type) || !isSupportedPointerTypeName(handle->type)) {
+            expect("Compile Error: move expects OwnedPtr", argument->line, argument->column);
+            return nullptr;
+        }
+        if (node->ownershipTransferApplied) {
+            builtinAllocationInfo = SymbolInfo{};
+            builtinAllocationInfo.type = node->resolvedTypeName;
+            builtinAllocationInfo.isNullable = true;
+            builtinAllocationInfo.status = Status::Owned;
+            return &builtinAllocationInfo;
+        }
+        if (handle->status == Status::Moved) {
+            expect("Compile Error: allocation handle '" + argument->value + "' was already moved", argument->line, argument->column);
+            return nullptr;
+        }
+        if (handle->status == Status::Released) {
+            expect("Compile Error: allocation handle '" + argument->value + "' was freed", argument->line, argument->column);
+            return nullptr;
+        }
+        if (handle->status != Status::Owned) {
+            expect("Compile Error: move expects an active OwnedPtr", argument->line, argument->column);
+            return nullptr;
+        }
+
+        node->resolvedTypeName = handle->type;
+        handle->status = Status::Moved;
+        if (handle->isNarrowedAlias) {
+            if (SymbolInfo* originalHandle = symbolTable.lookupOriginal(argument->value)) {
+                originalHandle->status = Status::Moved;
+            }
+        }
+        node->ownershipTransferApplied = true;
+        builtinAllocationInfo = SymbolInfo{};
+        builtinAllocationInfo.type = node->resolvedTypeName;
+        builtinAllocationInfo.isNullable = true;
+        builtinAllocationInfo.status = Status::Owned;
+        return &builtinAllocationInfo;
+
+    }
+
     for (const auto& argument : node->children) {
         if (containsAllocationCall(argument.get())) {
             expect("Compile Error: alloc<T> cannot be nested in a function argument",
@@ -976,6 +1040,10 @@ void SemanticAnalyzer::visitArrayAccess(const ASTNode* node) {
         const bool isPointerArray = isSupportedPointerTypeName(info->type);
         if (!info->isArray && (!isPointerArray || info->isNullable)) {
             expect("Compile Error: variable '" + arrayName + "' is not an array", arrayExpr->line, arrayExpr->column);
+            return;
+        }
+        if (info->status == Status::Moved) {
+            expect("Compile Error: Ownership has been moved ", node->line, node->column);
             return;
         }
         arrayExpr->resolvedTypeName = info->type;

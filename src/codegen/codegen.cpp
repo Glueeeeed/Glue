@@ -686,6 +686,19 @@ void CodeGenerator::visitAssignment(const ASTNode *node) {
 llvm::Value *CodeGenerator::visitFunction(const ASTNode *node) {
     std::string functionName = node->resolvedFunctionName.empty() ? node->value : node->resolvedFunctionName;
 
+    if (functionName == "move") {
+        const ASTNode* argument = node->children[0].get();
+        namedValuesStruct* source = lookupNamedValue(argument->value);
+        if (!source) {
+            expect("Compile Error: move source '" + argument->value + "' has no runtime storage");
+            return nullptr;
+        }
+
+        llvm::Type* ownerType = source->pointer->getAllocatedType();
+        llvm::Value* ownerValue = builder.CreateLoad(ownerType, source->pointer, "move.owner");
+        builder.CreateStore(makeNullableValue(ownerType, false, nullptr), source->pointer);
+        return ownerValue;
+    }
 
     if (functionName == "alloc") {
         llvm::Type *ownerType = getLLVMType(node->resolvedTypeName, true, true);

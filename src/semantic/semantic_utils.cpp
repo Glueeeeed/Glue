@@ -230,6 +230,10 @@ bool SemanticAnalyzer::isExprNullable(const ASTNode* node) {
                     expect("Compile Error: allocation handle '" + node->value + "' was used after free",
                            node->line, node->column);
                 }
+                if (info->status == Status::Moved) {
+                    expect("Compile Error: allocation handle '" + node->value + "' was used after move",
+                           node->line, node->column);
+                }
                 return info->isNullable;
             }
             return false;
