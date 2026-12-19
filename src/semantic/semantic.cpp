@@ -111,10 +111,14 @@ void SemanticAnalyzer::visit(const ASTNode* node) {
         case NodeType::ASSIGNMENT: visitAssignment(node); break;
         case NodeType::FUNCTION_CALL:
             if (node->value == "alloc") {
-                expect("Compile Error: store the result of alloc<T> in a NuloPtr variable so it can be freed",
+                expect("Compile Error: store the result of alloc<T> in an OwnedPtr variable so it can be freed",
                        node->line, node->column);
             }
-            visitFunctionCall(node);
+            if (SymbolInfo* result = visitFunctionCall(node);
+                node->value != "free" && result && isOwnedPointerTypeName(result->type)) {
+                expect("Compile Error: an OwnedPtr result must be stored, passed, or returned; it cannot be discarded",
+                       node->line, node->column);
+            }
             if (node->value != "free") {
                 for (const auto& child : node->children) {
                     inferType(child.get());
@@ -154,6 +158,10 @@ void SemanticAnalyzer::visitDeclaration(const ASTNode* node) {
     const bool directAllocation = valNode->type == NodeType::FUNCTION_CALL && valNode->value == "alloc";
     if (containsAllocationCall(valNode) && !directAllocation) {
         expect("Compile Error: alloc<T> must be used directly to initialize an OwnedPtr variable",
+               valNode->line, valNode->column);
+    }
+    if (directAllocation && !isOwnedPointerTypeName(varType)) {
+        expect("Compile Error: alloc<T> must initialize an OwnedPtr variable",
                valNode->line, valNode->column);
     }
     NodeType valueType = inferType(valNode);
@@ -215,7 +223,7 @@ void SemanticAnalyzer::visitDeclaration(const ASTNode* node) {
     info.isConst = idNode->isConst;
     info.isSticky = idNode->isSticky;
     info.stickyUsed = idNode->stickyUsed;
-    info.isNullable = idNode->isNullable;
+    info.isNullable = idNode->isNullable || isOwnedPointerTypeName(varType);
 
     if (isOwnedPointerTypeName(varType) || directAllocation) {
         info.status = Status::Owned;
@@ -472,7 +480,8 @@ std::string SemanticAnalyzer::inferTypeName(const ASTNode* node) {
 
 
 bool SemanticAnalyzer::isCompatible(const std::string& declaredType, NodeType valueType) {
-    if (isPointerTypeName(declaredType) && isSupportedPointerTypeName(declaredType) &&
+    if ((isPointerTypeName(declaredType) || isOwnedPointerTypeName(declaredType)) &&
+        isSupportedPointerTypeName(declaredType) &&
         valueType == NodeType::POINTER) return true;
     if (declaredType == "byte" && (valueType == NodeType::NUMBER_BYTE || valueType == NodeType::NULO)) return true;
     if (declaredType == "small" && (valueType == NodeType::NUMBER_SMALL || valueType == NodeType::NULO)) return true;
@@ -764,7 +773,7 @@ SymbolInfo* SemanticAnalyzer::visitFunctionCall(const ASTNode* node) {
         }
         if (argument->type == NodeType::IDENTIFIER) {
             if (SymbolInfo* info = symbolTable.lookup(argument->value); info && info->status == Status::Owned) {
-                expect("Compile Error: an alloc handle cannot be copied or passed to a function",
+                expect("Compile Error: an OwnedPtr cannot be copied or passed to a function without move(owner)",
                        argument->line, argument->column);
             }
         }
@@ -836,6 +845,23 @@ SymbolInfo* SemanticAnalyzer::visitFunctionCall(const ASTNode* node) {
     }
 
     if (selected->isExternalFunction) {
+        for (size_t i = 0; i < node->children.size() && i < selected->args.size(); ++i) {
+            const ASTNode* argument = node->children[i].get();
+            if (!isOwnedPointerTypeName(selected->args[i]) || argument->type == NodeType::NULO) {
+                continue;
+            }
+
+            const bool isExplicitMove = argument->type == NodeType::FUNCTION_CALL &&
+                                        argument->value == "move" && argument->children.size() == 1 &&
+                                        argument->children[0]->type == NodeType::IDENTIFIER;
+            if (!isExplicitMove) {
+                expect("Compile Error: passing an OwnedPtr to an externo function requires move(owner)",
+                       argument->line, argument->column);
+            }
+        }
+    }
+
+    if (selected->isExternalFunction) {
         node->resolvedFunctionName = funcName;
     } else if (selected->isPrivate) {
         node->resolvedFunctionName = manglePrivateFunctionName(
@@ -858,11 +884,11 @@ void SemanticAnalyzer::visitFunctionDeclaration(const ASTNode* node) {
 
     currentFunctionName = funcName;
     currentFunctionReturnType = returnType;
-    currentFunctionIsNullable = returnIsNullable;
+    currentFunctionIsNullable = returnIsNullable || isOwnedPointerTypeName(returnType);
 
     SymbolInfo info;
     info.type = returnType;
-    info.isNullable = returnIsNullable;
+    info.isNullable = currentFunctionIsNullable;
 
     const ASTNode* paramsNode = (node->children.size() > 2) ? node->children[1].get() : nullptr;
 
@@ -875,7 +901,7 @@ void SemanticAnalyzer::visitFunctionDeclaration(const ASTNode* node) {
                 pType.pop_back();
             }
             info.args.push_back(pType);
-            info.argsNullable.push_back(pNullable);
+            info.argsNullable.push_back(pNullable || isOwnedPointerTypeName(pType));
         }
     }
 
@@ -897,7 +923,10 @@ void SemanticAnalyzer::visitFunctionDeclaration(const ASTNode* node) {
 
             SymbolInfo paramInfo;
             paramInfo.type = paramType;
-            paramInfo.isNullable = isParamNullable;
+            paramInfo.isNullable = isParamNullable || isOwnedPointerTypeName(paramType);
+            if (isOwnedPointerTypeName(paramType)) {
+                paramInfo.status = Status::Owned;
+            }
 
             if (!symbolTable.declare(paramName, paramInfo)) {
                 expect("Compile Error: redeclaration of parameter '" + paramName + "'", param->line, param->column);

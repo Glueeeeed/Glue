@@ -62,7 +62,7 @@ SymbolInfo SemanticAnalyzer::buildFunctionSymbol(const ASTNode* node) {
 
     SymbolInfo info;
     info.type = returnType;
-    info.isNullable = returnIsNullable;
+    info.isNullable = returnIsNullable || isOwnedPointerTypeName(returnType);
     info.isExternalFunction = node->type == NodeType::EXTERNAL_FUNCTION_DECLARATION;
     info.isPrivate = node->isPrivate;
     info.declarationFilePath = currentFilePath;
@@ -77,7 +77,7 @@ SymbolInfo SemanticAnalyzer::buildFunctionSymbol(const ASTNode* node) {
                 pType.pop_back();
             }
             info.args.push_back(canonicalFunctionType(pType));
-            info.argsNullable.push_back(pNullable);
+            info.argsNullable.push_back(pNullable || isOwnedPointerTypeName(pType));
         }
     }
     return info;
@@ -297,13 +297,13 @@ void SemanticAnalyzer::visitReturn(const ASTNode* node) {
         } else {
             const ASTNode* exprNode = node->children[0].get();
             if (containsAllocationCall(exprNode)) {
-                expect("Compile Error: an alloc handle cannot be returned without ownership-transfer support",
+                expect("Compile Error: alloc<T> must first be stored in an OwnedPtr before it can be returned",
                        exprNode->line, exprNode->column);
             }
             if (exprNode->type == NodeType::IDENTIFIER) {
                 SymbolInfo* returnedInfo = symbolTable.lookup(exprNode->value);
                 if (returnedInfo && returnedInfo->status == Status::Owned) {
-                    expect("Compile Error: an alloc handle cannot be returned without ownership-transfer support",
+                    expect("Compile Error: returning an OwnedPtr requires explicit move(variable)",
                            exprNode->line, exprNode->column);
                 }
             }
@@ -314,7 +314,8 @@ void SemanticAnalyzer::visitReturn(const ASTNode* node) {
             NodeType retType = inferType(exprNode);
             bool retIsNullable = isExprNullable(exprNode);
             const bool returningNuloPointer = exprNode->type == NodeType::NULO &&
-                                               isPointerTypeName(currentFunctionReturnType) &&
+                                               (isPointerTypeName(currentFunctionReturnType) ||
+                                                isOwnedPointerTypeName(currentFunctionReturnType)) &&
                                                currentFunctionIsNullable;
 
             bool expectedIsInt = (currentFunctionReturnType == "byte" || currentFunctionReturnType == "small" ||
@@ -323,8 +324,13 @@ void SemanticAnalyzer::visitReturn(const ASTNode* node) {
                                   retType == NodeType::NUMBER || retType == NodeType::NUMBER_LONG);
 
             if (!expectedIsInt || !inferredIsInt) {
-                if (!returningNuloPointer && isPointerTypeName(currentFunctionReturnType) &&
-                    (!isPointerTypeName(inferTypeName(exprNode)) ||
+                const bool expectedPointerType = isPointerTypeName(currentFunctionReturnType) ||
+                                                 isOwnedPointerTypeName(currentFunctionReturnType);
+                const std::string returnedTypeName = inferTypeName(exprNode);
+                const bool returnedPointerType = isPointerTypeName(returnedTypeName) ||
+                                                 isOwnedPointerTypeName(returnedTypeName);
+                if (!returningNuloPointer && expectedPointerType &&
+                    (!returnedPointerType ||
                      canonicalFunctionType(currentFunctionReturnType) != canonicalFunctionType(inferTypeName(exprNode)))) {
                     expect("Compile Error: Function '" + currentFunctionName + "' with return type '" +
                            currentFunctionReturnType + "' cannot return value of type '" +
@@ -506,13 +512,17 @@ std::vector<ViableOverload> SemanticAnalyzer::findViableOverloads(const ASTNode*
             const NodeType expectedNodeType = mapStringToNodeType(expectedType);
             const bool expectedNullable = i < overload.argsNullable.size() && overload.argsNullable[i];
 
-            if (isPointerTypeName(expectedType) || inferredType == NodeType::POINTER) {
+            const bool expectedPointerType = isPointerTypeName(expectedType) ||
+                                             isOwnedPointerTypeName(expectedType);
+            if (expectedPointerType || inferredType == NodeType::POINTER) {
                 if (argNode->type == NodeType::NULO) {
-                    if (isPointerTypeName(expectedType) && expectedNullable) continue;
+                    if (expectedPointerType && expectedNullable) continue;
                     matches = false;
                     break;
                 }
-                if (!isPointerTypeName(expectedType) || inferredType != NodeType::POINTER || canonicalFunctionType(expectedType) != canonicalFunctionType(inferTypeName(argNode)) || (expectedNullable != argIsNullable)) {
+                if (!expectedPointerType || inferredType != NodeType::POINTER ||
+                    canonicalFunctionType(expectedType) != canonicalFunctionType(inferTypeName(argNode)) ||
+                    (expectedNullable != argIsNullable)) {
                     matches = false;
                     break;
                 }
@@ -648,6 +658,13 @@ void SemanticAnalyzer::visitVariableAssignment(const ASTNode *target, const ASTN
         expect("Compile Error: alloc<T> must be assigned directly to an OwnedPtr variable",
                value->line, value->column);
     }
+    if (assigningAllocation && !isOwnedPointerTypeName(target->resolvedTypeName)) {
+        SymbolInfo* targetInfo = symbolTable.lookup(varName);
+        if (!targetInfo || !isOwnedPointerTypeName(targetInfo->type)) {
+            expect("Compile Error: alloc<T> must be assigned to an OwnedPtr variable",
+                   value->line, value->column);
+        }
+    }
     NodeType valueType = inferType(value);
     bool valueIsNullable = isExprNullable(value);
 
@@ -668,12 +685,20 @@ void SemanticAnalyzer::visitVariableAssignment(const ASTNode *target, const ASTN
                    value->line, value->column);
         }
     }
+    const bool assigningOwnedValue = isOwnedPointerTypeName(info->type) &&
+        (value->type == NodeType::NULO ||
+         (valueType == NodeType::POINTER &&
+          canonicalFunctionType(info->type) == canonicalFunctionType(inferTypeName(value))));
     if (info->status == Status::Owned) {
         expect("Compile Error: an allocation handle must be freed before it can be replaced",
                target->line, target->column);
     }
-    if (info->status == Status::Released && !assigningAllocation) {
-        expect("Compile Error: a freed allocation handle can only be reinitialized by alloc<T>",
+    if (info->status == Status::Released && !assigningOwnedValue) {
+        expect("Compile Error: a released OwnedPtr can only be reinitialized with another OwnedPtr value",
+               target->line, target->column);
+    }
+    if (info->status == Status::Moved && !assigningOwnedValue) {
+        expect("Compile Error: a moved OwnedPtr can only be reinitialized with another OwnedPtr value",
                target->line, target->column);
     }
 
@@ -728,7 +753,7 @@ void SemanticAnalyzer::visitVariableAssignment(const ASTNode *target, const ASTN
         }
     }
 
-    if (assigningAllocation) {
+    if (assigningOwnedValue) {
         info->status = Status::Owned;
         if (info->isNarrowedAlias) {
             if (SymbolInfo* originalInfo = symbolTable.lookupOriginal(varName)) {

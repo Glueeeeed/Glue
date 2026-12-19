@@ -25,19 +25,23 @@ struct namedValuesStruct {
 struct LoopContext {
     llvm::BasicBlock* continueTarget;
     llvm::BasicBlock* breakTarget;
+    size_t scopeDepth;
 };
 
 struct ExternalFunctionABI {
     std::string returnType;
     bool nullableReturn = false;
+    bool ownedPointerReturn = false;
     std::vector<std::string> parameterTypes;
     std::vector<bool> nullableParameters;
+    std::vector<bool> ownedPointerParameters;
 };
 
 class CodeGenerator {
 
     std::vector<std::unordered_map<std::string, namedValuesStruct>> namedValuesStack;
     std::vector<LoopContext> loopStack;
+    size_t functionScopeDepth = 0;
 
     llvm::LLVMContext &context;
     std::unique_ptr<llvm::Module> module;
@@ -52,7 +56,8 @@ class CodeGenerator {
     std::filesystem::path runtimeSourcePath_;
     std::string sourcePrefix() const { return currentFilePath.empty() ? "" : currentFilePath + ": "; }
     void enterScope();
-    void exitScope();
+    void exitScope(bool cleanupOwnedPointers = true);
+    void emitOwnedPointerCleanup(size_t firstScope);
     namedValuesStruct* lookupNamedValue(const std::string& name);
     void visit(const ASTNode* node);
     void visitDeclaration(const ASTNode* node);
@@ -67,9 +72,6 @@ class CodeGenerator {
 
     llvm::FunctionType *buildLLVMFunctionType(const ASTNode *node, std::string &outFuncName);
     void declareFunctions(const ASTNode *root);
-
-    // void newHeapString(std::string str, llvm::Value *type);
-    // llvm::Value* createHeapString(std::string str);
 
     void expect(std::string msg);
     static llvm::AllocaInst* createEntryAlloca(llvm::Function* F, llvm::IRBuilder<> &B, llvm::Type* ty, const std::string &name) {
@@ -91,7 +93,6 @@ class CodeGenerator {
     llvm::Value* unmarshalExternalNullable(const std::string& typeName, llvm::Value* externalValue);
     NodeType getNodeType(const std::string& typeName);
     void visitParameters(const ASTNode* paramsNode, llvm::Function *func);
-    void generateSrandSeed();
     void emitBoundsCheck(llvm::Value* index, llvm::Value* length);
     void emitDivisionByZeroCheck(llvm::Value *divisor);
 

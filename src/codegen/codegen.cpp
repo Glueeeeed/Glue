@@ -138,8 +138,12 @@ llvm::FunctionType *CodeGenerator::buildLLVMFunctionType(const ASTNode *node, st
     if (isExternal) {
         ExternalFunctionABI abi;
         abi.returnType = returnTypeName;
-        abi.nullableReturn = returnIsNullable;
-        if (returnIsNullable) {
+        abi.ownedPointerReturn = isOwnedPointerTypeName(returnTypeName);
+        abi.nullableReturn = returnIsNullable && !abi.ownedPointerReturn;
+        if (abi.ownedPointerReturn) {
+            paramTypes.push_back(builder.getPtrTy());
+            paramTypes.push_back(builder.getPtrTy());
+        } else if (abi.nullableReturn) {
             paramTypes.push_back(builder.getPtrTy());
         }
 
@@ -153,12 +157,22 @@ llvm::FunctionType *CodeGenerator::buildLLVMFunctionType(const ASTNode *node, st
                 }
                 abi.parameterTypes.push_back(paramType);
                 abi.nullableParameters.push_back(paramNullable);
-                paramTypes.push_back(paramNullable ? builder.getPtrTy() : getLLVMType(paramType));
+                const bool paramIsOwnedPointer = isOwnedPointerTypeName(paramType);
+                abi.ownedPointerParameters.push_back(paramIsOwnedPointer);
+                if (paramIsOwnedPointer) {
+                    // The internal owner aggregate is flattened to data plus element capacity for C.
+                    paramTypes.push_back(builder.getPtrTy());
+                    paramTypes.push_back(module->getDataLayout().getIntPtrType(context));
+                } else {
+                    paramTypes.push_back(paramNullable ? builder.getPtrTy() : getLLVMType(paramType));
+                }
             }
         }
 
         externalFunctionABIs[outFuncName] = std::move(abi);
-        llvm::Type *externalReturnType = returnIsNullable ? builder.getVoidTy() : getLLVMType(returnTypeName);
+        llvm::Type *externalReturnType = (returnIsNullable || isOwnedPointerTypeName(returnTypeName))
+                                             ? builder.getVoidTy()
+                                             : getLLVMType(returnTypeName);
         return llvm::FunctionType::get(externalReturnType, paramTypes, false);
     }
 
@@ -203,9 +217,32 @@ void CodeGenerator::enterScope() {
     namedValuesStack.emplace_back();
 }
 
-void CodeGenerator::exitScope() {
+
+void CodeGenerator::exitScope(bool cleanupOwnedPointers) {
     if (!namedValuesStack.empty()) {
+        if (cleanupOwnedPointers && builder.GetInsertBlock() && !builder.GetInsertBlock()->getTerminator()) {
+            emitOwnedPointerCleanup(namedValuesStack.size() - 1);
+        }
         namedValuesStack.pop_back();
+    }
+}
+
+void CodeGenerator::emitOwnedPointerCleanup(size_t firstScope) {
+    if (!builder.GetInsertBlock() || builder.GetInsertBlock()->getTerminator()) return;
+
+    llvm::FunctionCallee freeFunction = module->getOrInsertFunction(
+        "free", llvm::FunctionType::get(builder.getVoidTy(), {builder.getPtrTy()}, false));
+
+    for (size_t scopeIndex = namedValuesStack.size(); scopeIndex > firstScope; --scopeIndex) {
+        for (auto& [name, variable] : namedValuesStack[scopeIndex - 1]) {
+            if (!variable.isOwnedPtr || !variable.pointer) continue;
+
+            llvm::Type* ownerType = variable.pointer->getAllocatedType();
+            llvm::Value* owner = builder.CreateLoad(ownerType, variable.pointer, name + ".scope.owner");
+            llvm::Value* address = builder.CreateExtractValue(owner, 0, name + ".scope.address");
+            builder.CreateCall(freeFunction, {address});
+            builder.CreateStore(makeNullableValue(ownerType, false, nullptr), variable.pointer);
+        }
     }
 }
 
@@ -279,15 +316,8 @@ void CodeGenerator::generate(const ASTNode *node) {
             llvm::BasicBlock *entry = llvm::BasicBlock::Create(context, "entry", func);
             builder.SetInsertPoint(entry);
 
-
-            // generate random seed for srand
-
-            if (funcName == "main") {
-                generateSrandSeed();
-            }
-
-
             enterScope();
+            functionScopeDepth = namedValuesStack.size() - 1;
 
 
             if (paramsNode) {
@@ -302,15 +332,10 @@ void CodeGenerator::generate(const ASTNode *node) {
             llvm::BasicBlock *ExitBB = this->currentExitBlock;
 
             const ASTNode *bodyNode = node->children.back().get();
-            if (bodyNode && bodyNode->type == NodeType::BLOCK) {
-                for (const auto &child: bodyNode->children) {
-                    generate(child.get());
-                }
-            }
-
-            exitScope();
+            generate(bodyNode);
 
             if (funcName == "main") {
+                exitScope(false);
                 if (builder.GetInsertBlock()->getTerminator() != nullptr) {
                     auto *existingTerm = builder.GetInsertBlock()->getTerminator();
                     existingTerm->eraseFromParent();
@@ -339,14 +364,11 @@ void CodeGenerator::generate(const ASTNode *node) {
                 auto fflushFunc = module->getOrInsertFunction("fflush", printfType);
                 builder.CreateCall(fflushFunc, {llvm::ConstantPointerNull::get(builder.getPtrTy())});
 
-                auto getcharFunc = module->getOrInsertFunction("getchar", llvm::FunctionType::get(builder.getInt32Ty(), false));
-                builder.CreateCall(getcharFunc);
-
-
                 llvm::Value *retValFinal = builder.CreateLoad(builder.getInt32Ty(), this->returnValue, "retValFinal");
                 builder.CreateRet(retValFinal);
             } else {
-                if (builder.GetInsertBlock()->getTerminator() == nullptr) {
+                if (!builder.GetInsertBlock()->getTerminator()) {
+                    emitOwnedPointerCleanup(functionScopeDepth);
                     if (currentFunction->getReturnType()->isVoidTy()) {
                         builder.CreateRetVoid();
                     } else if (currentFunction->getReturnType()->isStructTy()) {
@@ -363,6 +385,7 @@ void CodeGenerator::generate(const ASTNode *node) {
                         builder.CreateRet(builder.getInt32(0));
                     }
                 }
+                exitScope(false);
             }
             break;
         }
@@ -384,18 +407,22 @@ void CodeGenerator::generate(const ASTNode *node) {
                     }
                     builder.CreateStore(retVal, this->returnValue);
                 }
+                emitOwnedPointerCleanup(functionScopeDepth);
                 builder.CreateBr(this->currentExitBlock);
             } else if (!node->children.empty()) {
                 const ASTNode *retExpr = node->children[0].get();
                 llvm::Type *expectedRetTy = currentFunction->getReturnType();
 
                 if (retExpr->type == NodeType::NULO || retExpr->type == NodeType::NULO_WITH_REASON) {
+                    llvm::Value* retVal = nullptr;
                     if (expectedRetTy->isStructTy()) {
                         const std::string reason = retExpr->type == NodeType::NULO_WITH_REASON ? retExpr->value : "";
-                        builder.CreateRet(makeNullableValue(expectedRetTy, false, nullptr, reason));
+                        retVal = makeNullableValue(expectedRetTy, false, nullptr, reason);
                     } else {
-                        builder.CreateRet(llvm::Constant::getNullValue(expectedRetTy));
+                        retVal = llvm::Constant::getNullValue(expectedRetTy);
                     }
+                    emitOwnedPointerCleanup(functionScopeDepth);
+                    builder.CreateRet(retVal);
                 } else {
                     llvm::Value *retVal = visitExpression(retExpr);
                     llvm::Type *expectedValueTy = expectedRetTy->isStructTy()
@@ -417,16 +444,15 @@ void CodeGenerator::generate(const ASTNode *node) {
 
 
                     if (expectedRetTy->isStructTy() && !retVal->getType()->isStructTy()) {
-                        llvm::Value *structVal = makeNullableValue(expectedRetTy, true, retVal);
-                        builder.CreateRet(structVal);
+                        retVal = makeNullableValue(expectedRetTy, true, retVal);
                     } else if (!expectedRetTy->isStructTy() && retVal->getType()->isStructTy()) {
-                        llvm::Value *unboxed = builder.CreateExtractValue(retVal, 1, "unboxed_ret");
-                        builder.CreateRet(unboxed);
-                    } else {
-                        builder.CreateRet(retVal);
+                        retVal = builder.CreateExtractValue(retVal, 1, "unboxed_ret");
                     }
+                    emitOwnedPointerCleanup(functionScopeDepth);
+                    builder.CreateRet(retVal);
                 }
             } else {
+                emitOwnedPointerCleanup(functionScopeDepth);
                 builder.CreateRetVoid();
             }
             break;
@@ -450,6 +476,7 @@ void CodeGenerator::generate(const ASTNode *node) {
             break;
         case NodeType::BREAK_STATEMENT: {
             if (!loopStack.empty()) {
+                emitOwnedPointerCleanup(loopStack.back().scopeDepth);
                 builder.CreateBr(loopStack.back().breakTarget);
                 llvm::Function *func = builder.GetInsertBlock()->getParent();
                 llvm::BasicBlock *deadBB = llvm::BasicBlock::Create(context, "after.break", func);
@@ -459,6 +486,7 @@ void CodeGenerator::generate(const ASTNode *node) {
         }
         case NodeType::CONTINUE_STATEMENT: {
             if (!loopStack.empty()) {
+                emitOwnedPointerCleanup(loopStack.back().scopeDepth);
                 builder.CreateBr(loopStack.back().continueTarget);
                 llvm::Function *func = builder.GetInsertBlock()->getParent();
                 llvm::BasicBlock *deadBB = llvm::BasicBlock::Create(context, "after.continue", func);
@@ -524,9 +552,12 @@ void CodeGenerator::visitWhileStatement(const ASTNode *node) {
     func->insert(func->end(), bodyBB);
     builder.SetInsertPoint(bodyBB);
 
-    loopStack.push_back({condBB, endBB});
+    const size_t loopScopeDepth = namedValuesStack.size();
+    enterScope();
+    loopStack.push_back({condBB, endBB, loopScopeDepth});
     generate(node->children[1].get());
     loopStack.pop_back();
+    exitScope();
 
     if (builder.GetInsertBlock()->getTerminator() == nullptr) {
         builder.CreateBr(condBB);
@@ -915,7 +946,22 @@ llvm::Value *CodeGenerator::visitFunction(const ASTNode *node) {
     if (externalABI != externalFunctionABIs.end()) {
         const ExternalFunctionABI& abi = externalABI->second;
         llvm::AllocaInst* externalReturnStorage = nullptr;
-        if (abi.nullableReturn) {
+        llvm::AllocaInst* externalOwnerAddressStorage = nullptr;
+        llvm::AllocaInst* externalOwnerCapacityStorage = nullptr;
+        llvm::IntegerType* externalOwnerCapacityType = nullptr;
+        if (abi.ownedPointerReturn) {
+            externalOwnerCapacityType = module->getDataLayout().getIntPtrType(context);
+            externalOwnerAddressStorage = builder.CreateAlloca(builder.getPtrTy(), nullptr,
+                                                                 "external_owner_address");
+            externalOwnerCapacityStorage = builder.CreateAlloca(externalOwnerCapacityType, nullptr,
+                                                                  "external_owner_capacity");
+            builder.CreateStore(llvm::ConstantPointerNull::get(builder.getPtrTy()),
+                                externalOwnerAddressStorage);
+            builder.CreateStore(llvm::ConstantInt::get(externalOwnerCapacityType, 0),
+                                externalOwnerCapacityStorage);
+            args.push_back(externalOwnerAddressStorage);
+            args.push_back(externalOwnerCapacityStorage);
+        } else if (abi.nullableReturn) {
             llvm::StructType* externalReturnType = getExternalNullableLLVMType(abi.returnType);
             externalReturnStorage = builder.CreateAlloca(externalReturnType, nullptr, "external_return");
             llvm::Value* emptyNullable = makeNullableValue(getLLVMType(abi.returnType, true), false, nullptr);
@@ -928,8 +974,31 @@ llvm::Value *CodeGenerator::visitFunction(const ASTNode *node) {
             if (!argNode) continue;
 
             const bool isNullable = i < abi.nullableParameters.size() && abi.nullableParameters[i];
+            const bool isOwnedPointer = i < abi.ownedPointerParameters.size() && abi.ownedPointerParameters[i];
             llvm::Type* expectedParamType = calleeType->getParamType(args.size());
             llvm::Value* argVal = visitExpression(argNode);
+
+            if (isOwnedPointer) {
+                if (argNode->type == NodeType::NULO) {
+                    argVal = makeNullableValue(getLLVMType(abi.parameterTypes[i], true, true), false, nullptr);
+                }
+
+                if (!argVal || !isOwnedPointerLLVMType(argVal->getType())) {
+                    expect("Compile Error: externo OwnedPtr argument must be transferred as an owner");
+                }
+
+                llvm::Value* address = builder.CreateExtractValue(argVal, 0, "external_owner_argument_address");
+                llvm::Value* capacity = builder.CreateExtractValue(argVal, 1, "external_owner_argument_capacity");
+                llvm::Type* expectedCapacityType = calleeType->getParamType(args.size() + 1);
+                llvm::Value* hasAddress = builder.CreateIsNotNull(address, "external_owner_argument_present");
+                capacity = castIntegerArgument(capacity, expectedCapacityType);
+                capacity = builder.CreateSelect(
+                    hasAddress, capacity, llvm::ConstantInt::get(expectedCapacityType, 0),
+                    "external_owner_argument_normalized_capacity");
+                args.push_back(address);
+                args.push_back(capacity);
+                continue;
+            }
 
             if (isNullable) {
                 if (argNode->type == NodeType::NULO) {
@@ -955,6 +1024,22 @@ llvm::Value *CodeGenerator::visitFunction(const ASTNode *node) {
         }
 
         llvm::CallInst* call = builder.CreateCall(callee, args);
+        if (abi.ownedPointerReturn) {
+            llvm::Value* address = builder.CreateLoad(builder.getPtrTy(), externalOwnerAddressStorage,
+                                                       "external_owner_address_value");
+            llvm::Value* capacity = builder.CreateLoad(externalOwnerCapacityType, externalOwnerCapacityStorage,
+                                                        "external_owner_capacity_value");
+            llvm::Value* hasAddress = builder.CreateIsNotNull(address, "external_owner_present");
+            capacity = builder.CreateSelect(
+                hasAddress, capacity, llvm::ConstantInt::get(externalOwnerCapacityType, 0),
+                "external_owner_normalized_capacity");
+
+            llvm::Type* ownerType = getLLVMType(abi.returnType, true, true);
+            llvm::Value* owner = llvm::PoisonValue::get(ownerType);
+            owner = builder.CreateInsertValue(owner, address, 0);
+            owner = builder.CreateInsertValue(owner, capacity, 1);
+            return owner;
+        }
         if (abi.nullableReturn) {
             llvm::Value* externalResult = builder.CreateLoad(
                 getExternalNullableLLVMType(abi.returnType), externalReturnStorage, "external_result");
@@ -1252,31 +1337,6 @@ llvm::Value *CodeGenerator::visitArrayAccess(const ASTNode *node) {
 
     return loadedVal;
 }
-
-
-// llvm::Value *CodeGenerator::createHeapString(std::string str) {
-//     auto len = str.length();
-//     auto* value = builder.getInt64Ty();
-//     llvm::Constant* size = llvm::ConstantInt::get(value, len + 1);
-//
-//     llvm::DataLayout dataLayout = builder.GetInsertBlock()->getModule()->getDataLayout();
-//     llvm::Type *intPtrTy = builder.getIntPtrTy(dataLayout);
-//
-//     auto* ptr = builder.CreateMalloc(intPtrTy, value, size, nullptr);
-//     llvm::Constant* src = builder.CreateGlobalString(str + '\0');
-//     builder.CreateMemCpy(ptr, std::nullopt, src, std::nullopt, size);
-//     return ptr;
-// }
-
-
-// void CodeGenerator::newHeapString(std::string str, llvm::Value *type) {
-//     llvm::Value* oldPtr = builder.CreateLoad(builder.getPtrTy(), type);
-//     builder.CreateFree(oldPtr);
-//     llvm::Value* value = createHeapString(str);
-//     builder.CreateStore(value, type);
-// }
-
-
 
 void CodeGenerator::saveIr(const std::string& filename) {
     std::error_code EC;

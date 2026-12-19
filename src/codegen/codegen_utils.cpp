@@ -244,16 +244,6 @@ NodeType CodeGenerator::getNodeType(const std::string &typeName) {
     return NodeType::BOND;
 }
 
-void CodeGenerator::generateSrandSeed() {
-    auto timeFunc = module->getOrInsertFunction(
-        "time", llvm::FunctionType::get(builder.getInt64Ty(), {builder.getPtrTy()}, false));
-    llvm::Value *nullPtr = llvm::ConstantPointerNull::get(builder.getPtrTy());
-    llvm::Value *timeVal = builder.CreateCall(timeFunc, {nullPtr});
-    llvm::Value *seedVal = builder.CreateTrunc(timeVal, builder.getInt32Ty());
-    auto srandFunc = module->getOrInsertFunction(
-        "srand", llvm::FunctionType::get(builder.getVoidTy(), {builder.getInt32Ty()}, false));
-    builder.CreateCall(srandFunc, {seedVal});
-}
 
 void CodeGenerator::visitParameters(const ASTNode *paramsNode, llvm::Function *func) {
     size_t idx = 0;

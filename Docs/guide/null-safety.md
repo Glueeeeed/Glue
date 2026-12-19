@@ -26,7 +26,6 @@ A type becomes a nullable type by adding the `?` modifier to its base type, crea
 | `small?` | `small` | 16-bit integer that may hold `nulo` |
 | `int?` | `int` | 32-bit integer that may hold `nulo` |
 | `long?` | `long` | 64-bit integer that may hold `nulo` |
-| `huge?` | `huge` | 128-bit integer that may hold `nulo` |
 | `float?` | `float` | 32-bit float that may hold `nulo` |
 | `double?` | `double` | 64-bit double that may hold `nulo` |
 | `string?` | `string` | String that may hold `nulo` |

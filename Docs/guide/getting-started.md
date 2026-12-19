@@ -8,7 +8,7 @@ This guide walks you through installing dependencies, building the Glue compiler
 
 The precompiled release archives bundle the Glue compiler and LLVM/Clang toolchain. You do not need to install LLVM separately, but the system linker, SDK, and C/C++ development libraries are still required to produce native programs.
 
-[Download Glue Compiler (v0.0.3)](https://github.com/Glueeeeed/Glue/releases/tag/v0.0.3)
+[Download Glue Compiler (v0.4.0)](https://github.com/Glueeeeed/Glue/releases/tag/v0.4.0)
 
 ::: info Runtime & Linker Prerequisites
 Linking native binaries requires **`clang`** from the toolchain included in the compiler package, along with standard system development libraries for your host platform:
@@ -158,7 +158,7 @@ To build the Glue compiler, ensure you have the following installed on your mach
 
 :::info 
 Visual Studio Code is not required to build Glue, but it is recommended for editing Glue source code, you can download our official extension for Syntax Highlighting and Code Completion from GitHub.
-[Glue Lang Support Extension](https://github.com/Glueeeeed/Glue-VsCode/releases/tag/v0.0.6)
+[Glue Lang Support Extension](https://github.com/Glueeeeed/Glue-VsCode/releases/tag/v0.0.8)
 ::: 
 
 ::: warning

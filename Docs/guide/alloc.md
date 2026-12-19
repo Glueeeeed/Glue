@@ -2,23 +2,23 @@
 
 Glue provides explicit memory allocation through two built-in operations:
 
-- `alloc<T>(count)` allocates storage for `count` elements of type `T` and returns a `NuloPtr<T>`.
-- `free(handle)` releases memory allocated by `alloc`.
+- `alloc<T>(count)` allocates storage for `count` elements of type `T` and returns a nullable `OwnedPtr<T>`.
+- `free(handle)` releases memory owned by an `OwnedPtr<T>`.
 
-An allocation can fail, so its result is nullable. Check it against `nulo` before dereferencing it. Every successful allocation should be released exactly once when it is no longer needed.
+An allocation can fail, so its result is nullable. Check it against `nulo` before dereferencing it. An owner is released explicitly with `free(owner)` or automatically when its lexical scope ends.
 
 ## Basic Allocation
 
 ```c
 func int main() {
-    NuloPtr<int> values = alloc<int>(4);
+    OwnedPtr<int> values = alloc<int>(4);
 
     if (values != nulo) {
         // Allocated memory is uninitialized! Write before reading.
         values[0] = 13;
         values[1] = 27;
 
-        int first = *values;
+        int first = values[0];
         free(values);
 
         if (first == 13) {
@@ -33,11 +33,11 @@ func int main() {
 }
 ```
 
-`alloc<int>(4)` allocates four `int` elements, not four bytes. Its result has type `NuloPtr<int>` because allocation can fail. Inside `if (values != nulo)`, the compiler narrows the pointer to a non-null value so it can be dereferenced.
+`alloc<int>(4)` allocates four `int` elements, not four bytes. Its result has type `OwnedPtr<int>` because allocation can fail. Inside `if (values != nulo)`, the compiler narrows the owner to a non-null value.
 
 ::: info
-- **Specify the element type.** Supported types are `byte`, `small`, `int`, `long`, `float`, `double`, and `bool/boolean` `string` and pointer element types are not supported.
-- **Store the result directly in a `NuloPtr<T>` variable.** An allocation result cannot be discarded or nested in another call.
+- **Specify the element type.** Supported element types are `byte`, `small`, `int`, `long`, `float`, `double`, and `bool`/`boolean`. But `string` and pointer element types are not supported.
+- **Store the result directly in an `OwnedPtr<T>` variable.** An allocation result cannot be discarded or nested in another call.
 ::: 
 
 
@@ -49,10 +49,10 @@ If calculating `count * sizeof(T)` would overflow, or if the allocator cannot pr
 
 ## Releasing Memory
 
-- `free` accepts only a variable holding a result from `alloc<T>(...)`, or the literal `nulo`.
+- `free` accepts only an `OwnedPtr<T>` variable, or the literal `nulo`.
 - Release an allocation exactly once. After `free(values)`, do not use `values`. The compiler reports use of a released allocation handle.
 - After freeing a handle, you may assign a new, direct result of `alloc<T>(...)` to the same variable.
-- Memory is not released automatically when a variable leaves scope. The program is responsible for calling `free`.
+- A still-live owner is released automatically when its lexical scope ends. Use `free` to release it earlier.
 
 ::: info
  `free(nulo)` is a **safe no-op**. It is valid to call free even when an allocation failed and the variable contains nulo.
@@ -61,18 +61,18 @@ If calculating `count * sizeof(T)` would overflow, or if the allocator cannot pr
 
 ```c
 func int main() {
-    NuloPtr<int> values = alloc<int>(4);
+    OwnedPtr<int> values = alloc<int>(4);
     if (values == nulo) {
         return 1;
     }
-    *values = 7;
+    values[0] = 7;
     free(values);
 
     values = alloc<int>(8);
     if (values == nulo) {
         return 2;
     }
-    *values = 9;
+    values[0] = 9;
     free(values);
     return 0;
 }
@@ -81,12 +81,119 @@ func int main() {
 
 ## Allocation Handles and Ownership
 
-`NuloPtr<T>` alone does not say who owns the memory. It may point to a local variable, data from another source, or memory created by `alloc`. The compiler therefore tracks the origin of allocation handles and allows `free` only for a handle created by `alloc`.
+`OwnedPtr<T>` represents exclusive ownership of memory created by `alloc` or transferred from a C function. Ordinary `Ptr<T>` and `NuloPtr<T>` do not carry ownership and cannot be passed to `free`.
 
-In the current implementation, an allocation handle cannot be copied, passed to a Glue function, or returned from a function. These restrictions prevent multiple variables from appearing to own the same allocation and help catch double-free and use-after-free errors.
+An `OwnedPtr<T>` cannot be copied. Transfer it explicitly with `move(owner)` when passing it to a Glue function or returning it:
+
+```c
+func consume(OwnedPtr<int> values) {
+    // The parameter owns the allocation for this function's scope.
+}
+
+func OwnedPtr<int> makeValues() {
+    OwnedPtr<int> values = alloc<int>(2);
+    if (values != nulo) {
+        values[0] = 13;
+    }
+    return move(values);
+}
+
+func int main() {
+    OwnedPtr<int> values = makeValues();
+    consume(move(values));
+    return 0;
+}
+```
+
+After `move(owner)`, the source is invalid and cannot be read, moved again, or freed. A function parameter of type `OwnedPtr<T>` becomes the new owner. The function may free it, return it with `move`, or pass it onward with `move`.
+
+The compiler emits a `free` for each still-live owner when its lexical scope ends, including function parameters and locals. An explicit `free(owner)` clears the handle, so scope-exit cleanup is then a harmless no-op. Returning an owner evaluates the return value first and then cleans up other owners in the function's active scopes. Use `return move(owner)` to preserve the returned allocation.
+
+## Returning an Owner from C
+
+An `externo` function may return `OwnedPtr<T>`. Since the owner also carries a capacity, Glue uses two output parameters in the C ABI rather than returning its internal LLVM aggregate by value:
+
+```c
+externo func OwnedPtr<int> createValues();
+
+func int main() {
+    OwnedPtr<int> values = createValues();
+    if (values == nulo) {
+        return 1;
+    }
+
+    int first = values[0];
+    free(values);
+    if (first == 42) {
+        return 0;
+    }
+    return 2;
+}
+```
+
+The matching C function has this shape:
+
+```c
+#include <stddef.h>
+#include <stdlib.h>
+
+void createValues(int **out_data, size_t *out_capacity) {
+    int *data = malloc(2 * sizeof(*data));
+    if (data == NULL) {
+        *out_data = NULL;
+        *out_capacity = 0;
+        return;
+    }
+
+    data[0] = 42;
+    data[1] = 7;
+    *out_data = data;
+    *out_capacity = 2; /* Number of int elements, not bytes. */
+}
+```
+
+The returned pointer and capacity become one Glue `OwnedPtr<int>`. The receiving variable is its owner and is responsible for releasing it. Return `NULL` with capacity `0` to represent `nulo`. For functions with ordinary C parameters, Glue places the two hidden output pointers before those declared parameters. The returned allocation must be compatible with C `free`, because Glue's `free` and scope-exit cleanup use that allocator.
+
+## Passing an Owner to C
+
+An `externo` function may also accept `OwnedPtr<T>`. Pass a live owner with `move(owner)` so the transfer is explicit:
+
+```c
+externo func int consume_values(OwnedPtr<int> values);
+
+func int main() {
+    OwnedPtr<int> values = alloc<int>(2);
+    if (values != nulo) {
+        values[0] = 13;
+        values[1] = 27;
+
+        return consume_values(move(values));
+    }
+    return 1;
+}
+```
+
+The matching C function receives two ordinary parameters, the element pointer and its capacity in elements:
+
+```c
+#include <stddef.h>
+#include <stdlib.h>
+
+int consume_values(int *values, size_t capacity) {
+    if (values == NULL) {
+        return capacity == 0 ? 0 : 1;
+    }
+
+    int result = capacity == 2 && values[0] == 13 && values[1] == 27 ? 0 : 1;
+    free(values);
+    return result;
+}
+```
+
+After the call, the C function owns the allocation: it must free it or transfer it onward, and Glue will not release the moved-from variable during scope cleanup. Passing a live owner without `move(owner)` is rejected. Passing `nulo` is allowed and becomes `NULL, 0`. If an `externo` function both returns `OwnedPtr<T>` and accepts owner parameters, its hidden return slots (`T **out_data`, `size_t *out_capacity`) come first. The declared parameters then follow in declaration order, with each `OwnedPtr<T>` expanded in place to `(T *, size_t)`. 
 
 ::: warning
- The ownership tracking is a compile-time safeguard. It does not track the allocation length or make pointer arithmetic bounds-checked. Keep the original handle in its variable, manage its lifetime explicitly, and track the length separately.
+ `OwnedPtr<T>` stores its allocation capacity in elements, and `owner[index]` checks the index against that capacity at runtime. This check does not cover pointer arithmetic such as `*(owner + index)`, or ordinary `Ptr<T>`/`NuloPtr<T>` values, which do not carry capacity metadata. Keep the original owner handle for `free` and use indexed access when you need the bounds check.
 ::: 
 
 
