@@ -87,7 +87,7 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $archive = Join-Path $env:RUNNER_TEMP "llvm-22-custom.zip"
-          $uri = "https://drive.usercontent.google.com/download?id=1i76ucfG5oTHmGnr3wsowoPtMGoZn3e28&export=download&confirm=t"
+          $uri = "https://drive.google.com/file/d/1XJ5HTbyrimSNQPvtT8whduVnW0CoiDD2/view?usp=sharing"
           $sw = [System.Diagnostics.Stopwatch]::StartNew()
           Write-Host "[$(Get-Date -Format 'HH:mm:ss')] Downloading modified LLVM for the package..."
 
