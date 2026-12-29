@@ -654,7 +654,7 @@ llvm::Value *CodeGenerator::binaryExpressionSino(const ASTNode *node) {
         if (!thenVal->getType()->isStructTy()) {
             auto currentIP = builder.saveIP();
 
-            builder.SetInsertPoint(thenBB->getTerminator());
+            builder.SetInsertPoint(&thenBB->back());
             llvm::Value *boxed = makeNullableValue(rightVal->getType(), true, thenVal);
             thenVal = boxed;
             builder.restoreIP(currentIP);

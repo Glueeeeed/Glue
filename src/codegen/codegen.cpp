@@ -65,6 +65,10 @@ std::string runtimeSourcePath(const std::filesystem::path& path) {
     }
     return path.string();
 }
+
+bool blockIsTerminated(const llvm::BasicBlock* block) {
+    return block != nullptr && !block->empty() && block->back().isTerminator();
+}
 }
 
 void CodeGenerator::generateCode(const ASTNode *node) {
@@ -220,7 +224,7 @@ void CodeGenerator::enterScope() {
 
 void CodeGenerator::exitScope(bool cleanupOwnedPointers) {
     if (!namedValuesStack.empty()) {
-        if (cleanupOwnedPointers && builder.GetInsertBlock() && !builder.GetInsertBlock()->getTerminator()) {
+        if (cleanupOwnedPointers && builder.GetInsertBlock() && !blockIsTerminated(builder.GetInsertBlock())) {
             emitOwnedPointerCleanup(namedValuesStack.size() - 1);
         }
         namedValuesStack.pop_back();
@@ -228,7 +232,7 @@ void CodeGenerator::exitScope(bool cleanupOwnedPointers) {
 }
 
 void CodeGenerator::emitOwnedPointerCleanup(size_t firstScope) {
-    if (!builder.GetInsertBlock() || builder.GetInsertBlock()->getTerminator()) return;
+    if (!builder.GetInsertBlock() || blockIsTerminated(builder.GetInsertBlock())) return;
 
     llvm::FunctionCallee freeFunction = module->getOrInsertFunction(
         "free", llvm::FunctionType::get(builder.getVoidTy(), {builder.getPtrTy()}, false));
@@ -336,8 +340,8 @@ void CodeGenerator::generate(const ASTNode *node) {
 
             if (funcName == "main") {
                 exitScope(false);
-                if (builder.GetInsertBlock()->getTerminator() != nullptr) {
-                    auto *existingTerm = builder.GetInsertBlock()->getTerminator();
+                if (blockIsTerminated(builder.GetInsertBlock())) {
+                    auto *existingTerm = &builder.GetInsertBlock()->back();
                     existingTerm->eraseFromParent();
                 }
 
@@ -367,7 +371,7 @@ void CodeGenerator::generate(const ASTNode *node) {
                 llvm::Value *retValFinal = builder.CreateLoad(builder.getInt32Ty(), this->returnValue, "retValFinal");
                 builder.CreateRet(retValFinal);
             } else {
-                if (!builder.GetInsertBlock()->getTerminator()) {
+                if (!blockIsTerminated(builder.GetInsertBlock())) {
                     emitOwnedPointerCleanup(functionScopeDepth);
                     if (currentFunction->getReturnType()->isVoidTy()) {
                         builder.CreateRetVoid();
@@ -515,7 +519,7 @@ void CodeGenerator::visitIfStatement(const ASTNode *node) {
 
     builder.SetInsertPoint(thenBB);
     generate(node->children[1].get());
-    if (builder.GetInsertBlock()->getTerminator() == nullptr) {
+    if (!blockIsTerminated(builder.GetInsertBlock())) {
         builder.CreateBr(mergeBB);
     }
 
@@ -523,7 +527,7 @@ void CodeGenerator::visitIfStatement(const ASTNode *node) {
         func->insert(func->end(), elseBB);
         builder.SetInsertPoint(elseBB);
         generate(node->children[2].get());
-        if (builder.GetInsertBlock()->getTerminator() == nullptr) {
+        if (!blockIsTerminated(builder.GetInsertBlock())) {
             builder.CreateBr(mergeBB);
         }
     }
@@ -559,7 +563,7 @@ void CodeGenerator::visitWhileStatement(const ASTNode *node) {
     loopStack.pop_back();
     exitScope();
 
-    if (builder.GetInsertBlock()->getTerminator() == nullptr) {
+    if (!blockIsTerminated(builder.GetInsertBlock())) {
         builder.CreateBr(condBB);
     }
 
@@ -1141,6 +1145,10 @@ llvm::Value *CodeGenerator::visitExpression(const ASTNode *node) {
                 pointer = getNullablePayload(pointer);
             }
             const std::string pointerType = node->children[0]->resolvedTypeName;
+            if (isOwnedPointerTypeName(pointerType) &&
+                ownedPointerElementTypeName(pointerType) == "string") {
+                return pointer;
+            }
             llvm::Type* elementType = getLLVMType(pointerElementTypeName(pointerType));
             return builder.CreateLoad(elementType, pointer, "ptr.deref");
         }

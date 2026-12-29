@@ -284,6 +284,14 @@ NodeType SemanticAnalyzer::inferType(const ASTNode* node) {
             if (leftIsPointer || rightIsPointer) {
                 const std::string leftTypeName = leftIsPointer ? canonicalFunctionType(inferTypeName(leftNode)) : "";
                 const std::string rightTypeName = rightIsPointer ? canonicalFunctionType(inferTypeName(rightNode)) : "";
+                const bool leftIsOwnedString = isOwnedPointerTypeName(leftTypeName) &&
+                                               ownedPointerElementTypeName(leftTypeName) == "string";
+                const bool rightIsOwnedString = isOwnedPointerTypeName(rightTypeName) &&
+                                                ownedPointerElementTypeName(rightTypeName) == "string";
+                if ((leftIsOwnedString || rightIsOwnedString) && node->value != "==" && node->value != "!=") {
+                    expect("Compile Error: OwnedPtr<string> does not support pointer arithmetic",
+                           node->line, node->column);
+                }
                 if (node->value == "==" || node->value == "!=") {
                     if (leftIsPointer && rightIsPointer && leftTypeName == rightTypeName) return NodeType::BOOLEAN;
                     if ((leftIsPointer && rightNode->type == NodeType::NULO && isExprNullable(leftNode)) ||
@@ -586,6 +594,12 @@ void SemanticAnalyzer::visitAssignment(const ASTNode* node) {
         inferType(target);
         const NodeType valueType = inferType(value);
         const std::string targetType = target->resolvedTypeName;
+        const std::string pointerType = inferTypeName(target->children[0].get());
+        if (isOwnedPointerTypeName(pointerType) &&
+            ownedPointerElementTypeName(pointerType) == "string") {
+            expect("Compile Error: cannot assign through OwnedPtr<string>",
+                   target->line, target->column);
+        }
         if (value->type == NodeType::NULO || isExprNullable(value)) {
             expect("Compile Error: cannot assign a nullable value through '" +
                        inferTypeName(target->children[0].get()) + "'",
@@ -1067,6 +1081,11 @@ void SemanticAnalyzer::visitArrayAccess(const ASTNode* node) {
             return;
         }
         const bool isPointerArray = isSupportedPointerTypeName(info->type);
+        if (isOwnedPointerTypeName(info->type) && ownedPointerElementTypeName(info->type) == "string") {
+            expect("Compile Error: OwnedPtr<string> owns one string and cannot be indexed",
+                   node->line, node->column);
+            return;
+        }
         if (!info->isArray && (!isPointerArray || info->isNullable)) {
             expect("Compile Error: variable '" + arrayName + "' is not an array", arrayExpr->line, arrayExpr->column);
             return;

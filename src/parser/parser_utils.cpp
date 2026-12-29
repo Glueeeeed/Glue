@@ -100,7 +100,7 @@ std::string Parser::parseTypeName(bool& isNullable) {
         }
         bool elementIsNullable = false;
         const std::string elementType = parseTypeName(elementIsNullable);
-        if (elementIsNullable) {
+        if (elementIsNullable && !isOwnedPointerTypeName(elementType)) {
             expect("Syntax Error: NuloPtr can only be used as the outermost pointer type",
                    typeToken.filePath, typeToken.line, typeToken.column);
         }
@@ -115,7 +115,7 @@ std::string Parser::parseTypeName(bool& isNullable) {
         }
         bool elementIsNullable = false;
         const std::string elementType = parseTypeName(elementIsNullable);
-        if (elementIsNullable) {
+        if (elementIsNullable && !isOwnedPointerTypeName(elementType)) {
             expect("Syntax Error: NuloPtr can only be used as the outermost pointer type",
                    typeToken.filePath, typeToken.line, typeToken.column);
         }
@@ -131,7 +131,7 @@ std::string Parser::parseTypeName(bool& isNullable) {
         }
         bool elementIsNullable = false;
         const std::string elementType = parseTypeName(elementIsNullable);
-        if (elementIsNullable) {
+        if (elementIsNullable && !isOwnedPointerTypeName(elementType)) {
             expect("Syntax Error: NuloPtr can only be used as the outermost pointer type",
                    typeToken.filePath, typeToken.line, typeToken.column);
         }
