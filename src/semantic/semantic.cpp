@@ -825,6 +825,16 @@ SymbolInfo* SemanticAnalyzer::visitFunctionCall(const ASTNode* node) {
     }
 
     if (funcName == "shin") {
+        if (node->children.size() > 1) {
+            expect("Compile Error: function 'shin' does not accept more than 1 argument", node->line, node->column);
+        }
+
+        for (const auto& argument : node->children) {
+            if (argument->type != NodeType::TOKEN_STRING) {
+                expect("Compile Error: function 'shin' accepts only string arguments", argument->line, argument->column);
+            }
+        }
+
         return nullptr;
     }
 

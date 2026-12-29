@@ -1,6 +1,8 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+
 
 void glue_abortar(const char* msg) {
     fprintf(stderr, "Atencion: %s\n", (msg && msg[0] != '\0') ? msg : "Unknown error");
@@ -62,4 +64,14 @@ int glue_register_shin_buffer(char *buffer) {
     node->next = shin_buffers;
     shin_buffers = node;
     return 1;
+}
+
+char *glue_shin_line(char *buffer, size_t size) {
+    if (!buffer || size == 0) return buffer;
+    if (!fgets(buffer, (int)size, stdin)) {
+        buffer[0] = '\0';
+        return buffer;
+    }
+    buffer[strcspn(buffer, "\r\n")] = '\0';
+    return buffer;
 }

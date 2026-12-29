@@ -831,7 +831,15 @@ llvm::Value *CodeGenerator::visitFunction(const ASTNode *node) {
         return nullptr;
     }
 
-    if (functionName == "shin") {
+     if (functionName == "shin") {
+
+         if (node->children.size() == 1) {
+             auto printfFunc = module->getOrInsertFunction(
+    "printf", llvm::FunctionType::get(builder.getInt32Ty(), {builder.getPtrTy()}, true));
+             llvm::Value *text = builder.CreateGlobalString(node->children[0]->value + "\n");
+             builder.CreateCall(printfFunc, text);
+         }
+
         llvm::LLVMContext &ctx = module->getContext();
 
         auto mallocType = llvm::FunctionType::get(
@@ -865,11 +873,11 @@ llvm::Value *CodeGenerator::visitFunction(const ASTNode *node) {
 
         builder.SetInsertPoint(okBB);
 
-        auto scanfType = llvm::FunctionType::get(
-            builder.getInt32Ty(), {builder.getPtrTy()}, true);
-        llvm::FunctionCallee scanfFunc = module->getOrInsertFunction("scanf", scanfType);
-        llvm::Value *fmt = builder.CreateGlobalString("%1023s");
-        builder.CreateCall(scanfFunc, {fmt, buffer});
+        auto shinLineType = llvm::FunctionType::get(
+            builder.getPtrTy(), {builder.getPtrTy(), builder.getInt64Ty()}, false);
+        llvm::FunctionCallee shinLineFunc =
+            module->getOrInsertFunction("glue_shin_line", shinLineType);
+        builder.CreateCall(shinLineFunc, {buffer, builder.getInt64(1024)});
 
         return buffer;
     }
