@@ -916,10 +916,10 @@ llvm::Value *CodeGenerator::visitFunction(const ASTNode *node) {
                     args.push_back(val);
                 }
             } else if (type->isDoubleTy()) {
-                format += "%.17g";
+                format += "%g";
                 args.push_back(val);
             } else if (type->isFloatTy()) {
-                format += "%.7g";
+                format += "%g";
                 args.push_back(builder.CreateFPExt(val, builder.getDoubleTy()));
             } else if (type->isPointerTy()) {
                 format += "%s";
