@@ -42,7 +42,7 @@ func int main() {
 }
 ```
 
-Overloads must have distinct parameter type lists; changing only the return type does not create a new overload. A call with no matching overload or an ambiguous match is a compile-time error. The `main` function cannot be overloaded.
+Each overload must use a different list of parameter types. Changing only the return type is not enough. The compiler reports an error if no overload matches or if more than one overload could match. You cannot overload `main`.
 
 ## Private Functions
 
@@ -58,11 +58,11 @@ func int publicValue(int value) {
 }
 ```
 
-Another file can import this module and call `publicValue`, but a direct call to `doubleValue` from that file is a compile-time error. Use a regular `func` for functions that should be available to importing files.
+Another file can import this module and call `publicValue`. It cannot call `doubleValue` directly. Use a regular `func` for functions that should be available to other files.
 
 ## External Functions (`externo`)
 
-An `externo func` declaration is also private to the Glue source file where it appears, by default. It can be called from that file, but importing the file does not grant access to the declaration. Declare the external function in each Glue source file that needs to call it:
+An `externo func` declaration is available only in the Glue source file where it appears. Importing that file does not make the declaration available elsewhere. Add the declaration to every Glue file that needs to call the external function:
 
 ```c
 externo func int nativeDouble(int value);
@@ -72,7 +72,7 @@ func int main() {
 }
 ```
 
-This file-level visibility rule does not change the external ABI: `nativeDouble` still refers to an externally linked implementation, such as a function supplied by a linked C source file.
+This visibility rule does not change how the external function is linked. `nativeDouble` still refers to an implementation provided outside Glue, such as a function in a linked C file.
 
 Pass extra arguments to the native linker with the repeatable `--link-arg` compiler option. For example, link a program against `libsodium` with:
 
@@ -80,4 +80,4 @@ Pass extra arguments to the native linker with the repeatable `--link-arg` compi
 glue program.glue --link-arg -lsodium
 ```
 
-For a library installed outside the linker's default search paths, pass its directory separately, for example `--link-arg -L/opt/sodium/lib`. Each option passes one argument to `clang`, so repeat it for additional flags. This option applies to native compilation and cannot be used with `--jit`.
+If the library is outside the linker's usual search paths, also pass its directory. For example, use `--link-arg -L/opt/sodium/lib`. Each `--link-arg` passes one value to `clang`, so add it again for every extra linker option. This works with native compilation, not with `--jit`.

@@ -20,6 +20,7 @@ export default defineConfig({
           text: 'Language Guide',
           items: [
             { text: 'Getting Started & Installation', link: '/guide/getting-started' },
+            { text: 'Run a Prebuilt Package', link: '/guide/precompiled-binaries' },
             { text: 'Types & Mutability', link: '/guide/syntax-and-types' },
             { text: 'Control Flow & Conditions', link: '/guide/control-flow' },
             { text: 'Arrays', link: '/guide/arrays' },

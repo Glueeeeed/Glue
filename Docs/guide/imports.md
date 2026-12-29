@@ -1,6 +1,6 @@
 # Importing Glue Files
 
-Use an `import` statement at the top level to include functions from another Glue source file:
+Use `import` near the top of a file when you want to use functions from another Glue file:
 
 ```c
 import core;
@@ -11,7 +11,7 @@ func int main() {
 }
 ```
 
-An import uses a module name, not a file path or extension. For `import math;`, the compiler looks for `math.glue` in the project's `libs` directory:
+Write the module name after `import`. Do not include the path or file extension. For `import math;`, Glue looks for `math.glue` in the project's `libs` directory:
 
 ```text
 project/
@@ -21,6 +21,6 @@ project/
     └── main.glue
 ```
 
-All Glue files you import must be placed directly in `libs`. Imports can also be used inside library files to include their dependencies. The compiler loads the imported files and their transitive imports as part of the compilation.
+Put every imported Glue file directly in `libs`. A library file can also import other files it needs. Glue loads those files as part of the same compilation.
 
-For example, import the standard `core` library with `import core;`. This resolves to `libs/core.glue`. See [Core Library](/guide/core-library) for the functions it provides.
+For example, `import core;` loads the standard library from `libs/core.glue`. See [Core Library](/guide/core-library) to learn what it provides.

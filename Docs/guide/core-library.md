@@ -116,7 +116,7 @@ func int main() {
 | Signature | Result | Description |
 | :--- | :--- | :--- |
 | `toFloat(string value)` | `float?` | Parses numeric text. Returns `nulo` with a reason if the complete string is not a finite number. |
-| `toFloat(int value)` | `float` | Converts an integer to a `float`; the result may be rounded to the nearest representable value. |
+| `toFloat(int value)` | `float` | Converts an integer to a `float`. The result may be rounded to the nearest representable value. |
 
 ```c
 import core;

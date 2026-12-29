@@ -1,11 +1,11 @@
-# Control Flow & Conditions
+# Conditions and Loops
 
-**Glue** provides standard control flow constructs: branching with `if` / `else` statements and iteration with `while` loops.
+Use `if` and `else` to choose which instructions run. Use `while` to repeat instructions while a condition is true.
 
 
 ## The `if` / `else` Statement
 
-Conditional branching executes blocks of code based on a boolean condition:
+An `if` statement checks a condition and runs one block when it is true. An optional `else` block runs when the condition is false:
 
 ```c
 func int main() {
@@ -24,7 +24,7 @@ func int main() {
 
 ## The `while` Loop
 
-The `while` loop repeatedly executes a block as long as its condition evaluates to `true`:
+The `while` loop repeats its block as long as the condition is true:
 
 ```c
 func int main() {
@@ -40,9 +40,9 @@ func int main() {
 ```
 
 
-## Operators & Precedence
+## Operators and Their Order
 
-**Glue** provides standard mathematical, relational, and boolean operators:
+Glue supports these math, comparison, and logic operators:
 
 - **Arithmetic**: `+`, `-`, `*`, `/`
 - **Comparison**: `==`, `!=`, `<`, `<=`, `>`, `>=`
@@ -50,7 +50,7 @@ func int main() {
 - **Grouping**: Parentheses `(` `)`
 
 ### Operator Precedence
-Evaluation follows standard algebraic and boolean rules:
+Glue evaluates these operators in this order:
 1. Literals, identifiers, and parenthesized expressions `( ... )`
 2. Multiplicative: `*`, `/`
 3. Additive: `+`, `-`
@@ -59,7 +59,7 @@ Evaluation follows standard algebraic and boolean rules:
 6. Logical OR: `||`
 
 ::: tip Automatic Type Promotion
-Glue automatically promotes mixed numerical operations so that the result always uses the wider (higher-priority) type.
+When an operation combines different number types, Glue uses the wider type for the result.
 
 For the complete type promotion table and additional examples, see [Types & Mutability Type Promotion](/guide/syntax-and-types#type-promotion).
 :::

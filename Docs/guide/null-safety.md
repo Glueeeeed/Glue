@@ -256,7 +256,7 @@ Glue does not use exceptions such as `try`/`catch`. Instead, choose between retu
 
 ### Returning a Failure with `nulo`
 
-When an operation can fail but the program may continue, declare its result as nullable (`T?`). Return a value on success and `nulo` on failure. You can include a message with `nulo("...")`; both `nulo()` and `nulo("...")` are special return-value forms and can only be used directly in a `return` statement. The message must be a string literal. A plain `nulo` or `nulo()` represents a failure without a message.
+When an operation can fail but the program can continue, declare its result as nullable (`T?`). Return a value on success and `nulo` on failure. To include a message, return `nulo("...")`. Both `nulo()` and `nulo("...")` can only be used directly in a `return` statement. The message must be a string literal. Use `nulo` or `nulo()` for a failure without a message.
 
 ```c int? divide(int numerator, int denominator) {
     if (denominator == 0) {
@@ -272,7 +272,7 @@ The caller can use `sino` when a default value is enough. This is concise, but i
 int result = divide(12, 0) sino -1;
 ```
 
-To inspect the reason, import `core` and call `getReason` with the nullable value. It prints the stored message to standard output; it does not return a string. The core library provides overloads for `int?`, `long?`, `small?`, `byte?`, `float?`, `double?`, and `string?`. For a failure without a message, the printed line is empty.
+To inspect the reason, import `core` and call `getReason` with the nullable value. It prints the saved message to standard output. It does not return a string. The core library supports `int?`, `long?`, `small?`, `byte?`, `float?`, `double?`, and `string?`. If the failure has no message, it prints an empty line.
 
 ```c
 import core;
@@ -290,7 +290,7 @@ func int main() {
 
 ### Stopping for a Fatal Error with `abortar`
 
-Use `abortar(message)` when continuing would be unsafe or meaningless. It is provided by the `core` library, so add `import core;`. At runtime it writes `Atención: <message>` to standard error and terminates the process with exit code `1`. If the message is empty, the runtime reports `Unknown error` instead. Code after the call is not executed.
+Use `abortar(message)` when continuing would be unsafe or meaningless. It comes from the `core` library, so add `import core;`. At runtime it writes `Atención: <message>` to standard error and stops the program with exit code `1`. If the message is empty, it writes `Unknown error` instead. Code after the call does not run.
 
 ```c
 import core;
@@ -302,7 +302,7 @@ func int main() {
 }
 ```
 
-Use nullable returns when the caller can choose what to do next; use `abortar` for unrecoverable failures. These are explicit error-handling paths, not exception handling.
+Use a nullable return when the caller can decide what to do next. Use `abortar` when the program cannot continue. These are explicit error-handling paths, not exceptions.
 
 ## Nullable values in C `externo` functions
 
@@ -338,4 +338,4 @@ void find_number(GlueNullableInt *result, int32_t key);
 externo func int? find_number(int key);
 ```
 
-The C function writes `has_value`, `value`, and `reason` into `result`. Glue initializes the output to the empty nullable state before calling C; if C leaves `reason` as `NULL`, Glue treats it as an empty string. Any returned string pointer must remain valid while Glue may use it; the memory is borrowed and must not be freed by Glue. As with other `externo` functions, this requires native compilation; the JIT does not support external declarations.
+The C function writes `has_value`, `value`, and `reason` into `result`. Glue clears the output before calling C. If C leaves `reason` as `NULL`, Glue treats it as an empty string. Any returned string pointer must stay valid while Glue uses it. The memory is borrowed, so Glue must not free it. Like other `externo` functions, this requires native compilation and does not work with the JIT.

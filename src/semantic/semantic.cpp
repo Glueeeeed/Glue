@@ -248,6 +248,7 @@ NodeType SemanticAnalyzer::inferType(const ASTNode* node) {
 
             static const std::unordered_map<std::string_view, NodeType> builtins = {
                 {"shin", NodeType::TOKEN_STRING},
+                {"buffin", NodeType::TOKEN_STRING},
                 {"capacity", NodeType::NUMBER},
             };
 
@@ -721,6 +722,44 @@ SymbolInfo* SemanticAnalyzer::visitFunctionCall(const ASTNode* node) {
         return nullptr;
     }
 
+    if (funcName == "buffin") {
+        if (node->children.empty() || node->children.size() > 2) {
+            expect("Compile Error: function 'buffin' expects an OwnedPtr<byte> buffer and an optional string prompt",
+                   node->line, node->column);
+        }
+
+        const ASTNode* bufferNode = node->children[0].get();
+        if (bufferNode->type != NodeType::IDENTIFIER) {
+            expect("Compile Error: function 'buffin' accepts only an OwnedPtr<byte> variable as its buffer",
+                   bufferNode->line, bufferNode->column);
+        }
+
+        SymbolInfo* bufferInfo = symbolTable.lookup(bufferNode->value);
+        if (!bufferInfo) {
+            expect("Compile Error: variable '" + bufferNode->value + "' is not declared in this scope",
+                   bufferNode->line, bufferNode->column);
+        }
+        if (!isOwnedPointerTypeName(bufferInfo->type) ||
+            ownedPointerElementTypeName(bufferInfo->type) != "byte") {
+            expect("Compile Error: function 'buffin' requires an OwnedPtr<byte> buffer",
+                   bufferNode->line, bufferNode->column);
+        }
+        if (bufferInfo->status == Status::Moved) {
+            expect("Compile Error: allocation handle '" + bufferNode->value + "' was used after move",
+                   bufferNode->line, bufferNode->column);
+        }
+        if (bufferInfo->status == Status::Released) {
+            expect("Compile Error: allocation handle '" + bufferNode->value + "' was used after free",
+                   bufferNode->line, bufferNode->column);
+        }
+
+        if (node->children.size() == 2 && node->children[1]->type != NodeType::TOKEN_STRING) {
+            expect("Compile Error: function 'buffin' prompt must be a string literal",
+                   node->children[1]->line, node->children[1]->column);
+        }
+
+        return nullptr;
+    }
 
     if (funcName == "move") {
         if (node->children.size() != 1) {

@@ -14,7 +14,7 @@ int copy = *pointer; // Read the value: 10
 *pointer = 20;       // Update value; value is now 20
 ```
 
-The operand of `&` must be a mutable location of a supported value type. You cannot take the address of a literal, a computed value, or a `const` variable. Pointer types must match exactly; for example, `Ptr<float>` cannot be assigned to `Ptr<int>`.
+The operand of `&` must be a mutable value of a supported type. You cannot take the address of a literal, a calculated value, or a `const` variable. Pointer types must match exactly. For example, you cannot assign `Ptr<float>` to `Ptr<int>`.
 
 Pointers can point to other pointers as well:
 
@@ -67,7 +67,7 @@ if (pointer != nulo) {
 
 Do not dereference a `NuloPtr<T>` before checking it. Dereference is only allowed after narrowing the pointer to a non-null value, for example with `if (pointer != nulo)`. The check protects against dereferencing `nulo`.
 
-Function overloading cannot distinguish signatures based only on nullability. For example, you cannot overload `func` with `int` and `int?` parameters, or with `Ptr<int>` and `NuloPtr<int>` parameters; use different function names or another distinguishing parameter type instead.
+Function overloading cannot distinguish functions by nullability alone. For example, you cannot overload `func` with `int` and `int?` parameters, or with `Ptr<int>` and `NuloPtr<int>` parameters. Use different function names or another parameter type to tell them apart.
 
 ## Passing and Returning Pointers
 
@@ -106,7 +106,7 @@ func int main() {
 
 ## Passing Pointers to External C Functions
 
-An external function can accept a pointer parameter directly. The pointer is passed as an address using the platform C ABI; Glue does not add ownership, bounds, or nullability metadata. Declare the function in an imported Glue module and provide its matching C source:
+An external function can accept a pointer directly. Glue passes it as an address, following the platform's C calling rules. Glue does not track who owns the memory, its bounds, or whether the pointer can be null. Declare the function in an imported Glue module and provide its matching C source:
 
 ```c
 // In the Glue module:
@@ -119,7 +119,7 @@ void set_value(int32_t *value) {
 }
 ```
 
-For `Ptr<string>`, the C parameter is `char **`, because Glue strings are represented as `char *`; for `Ptr<Ptr<int>>`, use `int32_t **`. Use C types with matching width and representation for numeric values, such as `int8_t *`, `int16_t *`, `int32_t *`, and `int64_t *` for Glue's integer types.
+For `Ptr<string>`, the C parameter is `char **` because Glue strings use `char *`. For `Ptr<Ptr<int>>`, use `int32_t **`. For numbers, use C types with the matching width, such as `int8_t *`, `int16_t *`, `int32_t *`, and `int64_t *`.
 
 ### Passing Nullable Pointers to C
 
@@ -149,7 +149,7 @@ void inspect_pointer(const GlueNullablePtr *pointer) {
 externo func void inspect_pointer(NuloPtr<int> pointer);
 ```
 
-Check `has_value` before using `value`. For `NuloPtr<int>`, `value` points to an `int32_t`; for `NuloPtr<string>`, it points to a Glue string variable, so cast it to `char **`. When `has_value` is nonzero, `value` must point to a valid object of the corresponding type.
+Check `has_value` before using `value`. For `NuloPtr<int>`, `value` points to an `int32_t`. For `NuloPtr<string>`, it points to a Glue string variable, so cast it to `char **`. When `has_value` is nonzero, `value` must point to a valid object of the matching type.
 
 A nullable pointer returned from C uses a hidden output parameter at the start of the C function's parameter list. Reuse the `GlueNullablePtr` definition above:
 
@@ -166,12 +166,12 @@ void find_pointer(GlueNullablePtr *result, int32_t key) {
 externo func NuloPtr<int> find_pointer(int key);
 ```
 
-The returned payload must remain valid while Glue may use the pointer; do not return the address of a local C variable. See [Nullable values in C `externo` functions](null-safety.md#nullable-values-in-c-externo-functions) for the shared nullable structure and return-value convention.
+Keep the returned value valid for as long as Glue may use the pointer. Do not return the address of a local C variable. See [Nullable values in C `externo` functions](null-safety.md#nullable-values-in-c-externo-functions) for the shared structure and return rules.
 
-::: warning Warning
+::: warning
 
-`Ptr<T>` is non-nullable: it cannot be initialized with or assigned `nulo`. Pointers to `const` values are not supported yet. A pointer's pointee type is preserved for dereference and arithmetic; offsets count elements of `T`, not bytes.
+`Ptr<T>` cannot be initialized with or assigned `nulo`. Pointers to `const` values are not supported yet. A pointer keeps its value type when you read through it or do pointer arithmetic. Offsets count elements of `T`, not bytes.
 
-Pointers do not extend the lifetime of the values they refer to. Do not use a pointer after its variable has gone out of scope, and do not return a pointer to a local variable. Pointer arithmetic and dereferencing also do not have the array bounds checks provided by ordinary array indexing. A pointer may point one element past the end of an array, but it must not be dereferenced there; subtracting pointers is only valid when they refer to the same array (or its one-past-the-end position).
+Pointers do not extend the lifetime of the values they refer to. Do not use a pointer after its variable has gone out of scope, and do not return a pointer to a local variable. Pointer arithmetic and dereferencing also do not have the array bounds checks provided by ordinary array indexing. A pointer may point one element past the end of an array, but it must not be dereferenced there. Subtracting pointers is only valid when they refer to the same array (or its one-past-the-end position).
 
 :::

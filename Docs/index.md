@@ -3,27 +3,24 @@ layout: home
 
 hero:
   name: "Glue"
-  text: "A Minimalist, procedural compiled Language"
-  tagline: "High performance AOT compilation via LLVM with a streamlined syntax."
+  text: "Minimalist, compiled programming language"
+  tagline: "Write clear programs and compile them to native code with LLVM."
   actions:
     - theme: brand
       text: Get Started →
       link: /guide/getting-started
     - theme: alt
-      text: Compiler Architecture
+      text: How the Compiler Works
       link: /internals/compiler-architecture
     - theme: alt
       text: Code Examples
       link: /examples/code-samples
-    - theme: alt
-      text: Memory Management
-      link: /guide/alloc
 
 features:
-  - title: LLVM-Powered Performance
-    details: Source code is compiled ahead-of-time (AOT) to LLVM Intermediate Representation and optimized by Clang into native machine code.
-  - title: Granular Mutability (sticky & const)
-    details: Fine-grained variable state control with standard mutable variables, compile-time constants, and the unique sticky modifier (exactly one reassignment).
-  - title:  Simple & Intuitive Syntax
-    details: Clean C-family procedural syntax, static typing, built-in variadic shout logging, and custom block comments /*g ... g*/.
+  - title: Native Programs
+    details: Glue turns your source files into programs that run directly on your computer.
+  - title: Clear Rules for Variables
+    details: Choose values that can change, values that stay fixed, or values that can change once.
+  - title: Familiar Syntax
+    details: Write functions, conditions, loops, and output with a small set of straightforward language features.
 ---

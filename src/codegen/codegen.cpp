@@ -831,6 +831,37 @@ llvm::Value *CodeGenerator::visitFunction(const ASTNode *node) {
         return nullptr;
     }
 
+    if (functionName == "buffin") {
+        const ASTNode* bufferNode = node->children[0].get();
+        namedValuesStruct* variable = lookupNamedValue(bufferNode->value);
+        if (!variable) {
+            expect("Compile Error: buffin buffer '" + bufferNode->value + "' has no runtime storage");
+            return nullptr;
+        }
+
+        llvm::Value* ownerValue = builder.CreateLoad(
+            variable->pointer->getAllocatedType(), variable->pointer, "buffin.owner");
+        llvm::Value* buffer = builder.CreateExtractValue(ownerValue, 0, "buffin.buffer");
+        llvm::Value* capacity = builder.CreateExtractValue(ownerValue, 1, "buffin.capacity");
+
+        if (node->children.size() == 2) {
+            llvm::FunctionCallee printfFunc = module->getOrInsertFunction(
+                "printf", llvm::FunctionType::get(builder.getInt32Ty(), {builder.getPtrTy()}, true));
+            llvm::Value* format = builder.CreateGlobalString("%s");
+            llvm::Value* prompt = builder.CreateGlobalString(node->children[1]->value);
+            builder.CreateCall(printfFunc, {format, prompt});
+        }
+
+        llvm::IntegerType* sizeType = module->getDataLayout().getIntPtrType(context);
+        if (capacity->getType() != sizeType) {
+            capacity = builder.CreateIntCast(capacity, sizeType, false, "buffin.capacity.cast");
+        }
+        llvm::FunctionType* shinLineType = llvm::FunctionType::get(
+            builder.getPtrTy(), {builder.getPtrTy(), sizeType}, false);
+        llvm::FunctionCallee shinLineFunc = module->getOrInsertFunction("glue_shin_line", shinLineType);
+        return builder.CreateCall(shinLineFunc, {buffer, capacity}, "buffin.result");
+    }
+
      if (functionName == "shin") {
 
          if (node->children.size() == 1) {

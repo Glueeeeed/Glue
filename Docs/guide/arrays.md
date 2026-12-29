@@ -1,16 +1,16 @@
 # Arrays
 
-Glue supports fixed-size, one-dimensional arrays. Declare an element type, the array size in square brackets, then the variable name and an initializer in braces:
+An array stores several values of the same type. In Glue, its size is fixed and it has one dimension. Write the type, size in square brackets, name, and starting values in braces:
 
 ```c
 int[3] scores = {10, 20, 30};
 ```
 
-The size must be a positive numeric literal. The initializer cannot contain more elements than the declared size.
+The size must be a positive number written directly in the code. The list of starting values cannot be longer than the array.
 
 ## Reading and Updating Elements
 
-Use a zero-based index in square brackets to read or update an element:
+Use a number in square brackets to read or change an element. The first element has index `0`:
 
 ```c
 func int main() {
@@ -24,8 +24,8 @@ func int main() {
 }
 ```
 
-Array indices must be numeric. Runtime bounds checks prevent accessing an index outside the array. For lower-level traversal through element addresses and pointer arithmetic, see [Pointers](/guide/pointers).
+Array indices must be numbers. Glue checks the index while the program runs and prevents access outside the array. To work with element addresses and pointer arithmetic, see [Pointers](/guide/pointers).
 
 :::info Limitations
-Arrays can be declared, indexed, and updated, but passing arrays to functions as arguments and returning arrays from functions are not supported yet.
+You can create, read, and change arrays. Glue does not yet let you pass an array to a function or return one from a function.
 :::

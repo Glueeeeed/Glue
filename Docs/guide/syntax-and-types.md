@@ -1,11 +1,11 @@
 # Types & Mutability
 
-**Glue** is a statically and strongly typed language with an emphasis on explicit variable mutability and clear syntax.
+Glue checks that values match their declared types. It also makes it clear which variables can change.
 
 
 ## Comments
 
-**Glue** supports both single-line comments and distinctive block comments:
+Glue has two kinds of comments:
 
 - **Single-line comment**: Begins with `//` and continues to the end of the line.
 - **Glue block comment**: Begins with `/*g` and ends with `g*/`.
@@ -22,7 +22,7 @@ g*/
 
 ## Data Types
 
-**Glue** provides fundamental primitive types mapped directly to native LLVM representations:
+Glue has these basic types:
 
 | Type | LLVM Equivalent | Description | Example Literal |
 | :--- | :--- | :--- | :--- |
@@ -46,7 +46,7 @@ Floating-point numbers with a trailing `f` (e.g. `10.5f`) are parsed as `float`.
 **Glue** introduces three tiers of variable mutability:
 
 ### 1. Standard-Mutable Variables
-Declared with `<type> <identifier> = <expression>;`. Can be reassigned arbitrarily many times.
+Write a type, a name, and its starting value. You can then change a regular variable as often as needed.
 
 ```c
 int counter = 0;
@@ -55,7 +55,7 @@ counter = 10;
 ```
 
 ### 2. Constants (`const`)
-Declared with `const <type> <identifier> = <expression>;`. Immutable after declaration. Any reassignment attempt causes a compile-time semantic error.
+Use `const` for a value that should not change. The compiler reports an error if you try to assign it a new value.
 
 ```c
 const double PI = 3.14159;
@@ -63,7 +63,7 @@ const double PI = 3.14159;
 ```
 
 ### 3. Sticky Variables (`sticky`)
-Declared with `sticky <type> <identifier> = <expression>;`. A `sticky` variable allows **exactly one** reassignment during its lifetime. Any subsequent reassignment triggers a compile-time semantic error.
+Use `sticky` for a value that may change once. A second change causes a compiler error.
 
 ```c
 sticky string appStatus = "starting";
@@ -84,11 +84,11 @@ Sticky variables are not allowed in `while` statement. Declaration and asignment
 
 ## Type Promotion
 
-**Glue** automatically promotes operand types during binary arithmetic and comparison operations. When two operands of different numeric types participate in an operation, the result type is the wider (higher-priority) type. This prevents data loss and matches the behavior of languages like C and Java.
+When an operation uses two different number types, Glue converts the smaller type to the wider one. The result uses the wider type. This helps keep the value from being cut off during the operation.
 
 ### Type Priority Table
 
-Types are ordered from lowest to highest priority. During an operation, the type with the higher priority becomes the result type:
+The table lists types from narrower to wider. The wider type is used for the result:
 
 | Priority | Type  | LLVM Type | Bits  |
 | -------- | ----- | --------- | ----- |
@@ -101,21 +101,21 @@ Types are ordered from lowest to highest priority. During an operation, the type
 
 ### Promotion Rules
 
-- **Integer + Integer**: The narrower integer is sign-extended to the wider integer type.
+- **Two integers:** Glue converts the narrower integer to the wider integer type.
   ```c
   byte b = 5;
   int x = 10;
   int sum = b + x;       // byte is promoted to int; result is int
   ```
 
-- **Integer + Floating-Point**: The integer is converted to floating-point.
+- **An integer and a decimal number:** Glue converts the integer to a decimal number.
   ```c
   int a = 10;
   double factor = 2.5;
   double result = a * factor;  // int is promoted to double; result is double
   ```
 
-- **Float + Double**: The `float` is extended to `double`.
+- **A `float` and a `double`:** Glue converts the `float` to a `double`.
   ```c
   float f = 1.5f;
   double d = 2.0;

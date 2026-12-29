@@ -1,3 +1,3 @@
-Welcome to Glue is a minimalist, statically typed procedural programming language that compiles directly to native binaries via LLVM.
+Glue is a small, statically typed programming language. It compiles programs to native executables with LLVM.
 
-Docs: [Glue Documentation](https://glueeed.dev/glue)
+Start with the [Glue documentation](https://glueeed.dev/glue). You can also learn the language through the [step by step lessons](materialy/README.md).

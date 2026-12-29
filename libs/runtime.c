@@ -1,4 +1,5 @@
 #include <stdint.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -68,6 +69,8 @@ int glue_register_shin_buffer(char *buffer) {
 
 char *glue_shin_line(char *buffer, size_t size) {
     if (!buffer || size == 0) return buffer;
+    if (size > INT_MAX) size = INT_MAX;
+    fflush(stdout);
     if (!fgets(buffer, (int)size, stdin)) {
         buffer[0] = '\0';
         return buffer;
