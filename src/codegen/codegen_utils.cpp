@@ -6,7 +6,7 @@ llvm::Type *CodeGenerator::getLLVMType(const std::string &typeName, bool isNulla
         llvm::IntegerType* capacityType = module
                                                ? module->getDataLayout().getIntPtrType(context)
                                                : builder.getInt64Ty();
-        return llvm::StructType::get(context, {builder.getPtrTy(), capacityType});
+        return llvm::StructType::get(context, {builder.getPtrTy(), capacityType, builder.getPtrTy()});
     }
 
     llvm::Type *baseType = nullptr;
@@ -32,9 +32,10 @@ llvm::Type *CodeGenerator::getLLVMType(const std::string &typeName, bool isNulla
 
 bool CodeGenerator::isOwnedPointerLLVMType(llvm::Type* type) const {
     auto* structType = llvm::dyn_cast_or_null<llvm::StructType>(type);
-    return structType && structType->getNumElements() == 2 &&
+    return structType && structType->getNumElements() == 3 &&
            structType->getElementType(0)->isPointerTy() &&
-           structType->getElementType(1)->isIntegerTy();
+           structType->getElementType(1)->isIntegerTy() &&
+           structType->getElementType(2)->isPointerTy();
 }
 
 llvm::Value* CodeGenerator::getNullableHasValue(llvm::Value* value) {
@@ -83,6 +84,7 @@ llvm::Value* CodeGenerator::makeNullableValue(llvm::Type* nullableType, bool has
         llvm::Value* owner = llvm::PoisonValue::get(nullableType);
         owner = builder.CreateInsertValue(owner, address, 0);
         owner = builder.CreateInsertValue(owner, hasValue ? capacity : llvm::ConstantInt::get(capacityType, 0), 1);
+        owner = builder.CreateInsertValue(owner, builder.CreateGlobalString(reason), 2);
         return owner;
     }
 
@@ -121,9 +123,7 @@ llvm::Value* CodeGenerator::marshalExternalNullable(const std::string& typeName,
     const bool isOwnedPointer = isOwnedPointerLLVMType(nullableValue->getType());
     llvm::Value* hasValue = getNullableHasValue(nullableValue);
     llvm::Value* innerValue = getNullablePayload(nullableValue);
-    llvm::Value* reason = isOwnedPointer
-                              ? builder.CreateGlobalString("")
-                              : builder.CreateExtractValue(nullableValue, 2, "external_reason");
+    llvm::Value* reason = builder.CreateExtractValue(nullableValue, 2, "external_reason");
     llvm::Value* size = llvm::ConstantInt::get(builder.getInt64Ty(), 0);
     if (isOwnedPointer) {
         size = builder.CreateExtractValue(nullableValue, 1, "external_capacity");
@@ -168,9 +168,14 @@ llvm::Value* CodeGenerator::unmarshalExternalNullable(const std::string& typeNam
         llvm::Value* address = builder.CreateSelect(hasAddress, innerValue, emptyAddress, "external_owner_address");
         llvm::Value* capacity = builder.CreateSelect(
             hasAddress, size, llvm::ConstantInt::get(capacityType, 0), "external_owner_capacity");
+        llvm::Value* nullReason = llvm::ConstantPointerNull::get(builder.getPtrTy());
+        llvm::Value* reasonIsNull = builder.CreateICmpEQ(reason, nullReason, "external_reason_is_null");
+        reason = builder.CreateSelect(reasonIsNull, builder.CreateGlobalString(""), reason,
+                                      "external_reason_default");
         llvm::Value* owner = llvm::PoisonValue::get(ownerType);
         owner = builder.CreateInsertValue(owner, address, 0);
         owner = builder.CreateInsertValue(owner, capacity, 1);
+        owner = builder.CreateInsertValue(owner, reason, 2);
         return owner;
     }
 

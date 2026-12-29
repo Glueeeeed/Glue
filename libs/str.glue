@@ -1,0 +1,25 @@
+/*g
+    Str Library
+    String functions for Glue 
+
+    Created By Glueeed 
+g*/
+
+
+/*g
+    External functions from the C runtime
+g*/
+
+externo func OwnedPtr<string> glue_concat(string str1, string str2);
+externo func int string_length(string val);
+
+
+func OwnedPtr<string> concat(string str1, string str2) {
+    return glue_concat(str1, str2);
+}
+
+func int length(string val) {
+    return string_length(val);
+}
+
+

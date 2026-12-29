@@ -152,19 +152,28 @@ These helpers work with nullable types (types written with `?`). The available o
 
 ### `getReason`
 
-`getReason` returns the reason string stored in a nullable value. It is overloaded for all **nullable** types. Use it to inspect why a value is `nulo`, such as after a failed conversion.
+`getReason` returns the reason string stored in a nullable value. It is overloaded for all **nullable** types and also accepts `OwnedPtr<T>`. Use it to inspect why a value is `nulo`, such as after a failed conversion or an owner-producing function returned `nulo("reason")`.
 
 ```c
 import core;
+
+func OwnedPtr<int> noValues() {
+    return nulo("allocation was not attempted");
+}
 
 func int main() {
     int? parsed = toInt("not a number");
     if (isNulo(parsed)) {
         shout(getReason(parsed)); // Cannot parse: invalid number
     }
+
+    OwnedPtr<int> values = noValues();
+    shout(getReason(values)); // allocation was not attempted
     return 0;
 }
 ```
+
+`getReason` does not consume an `OwnedPtr<T>`. If ownership was transferred with `move`, call it on the variable that received the owner.
 
 ### `isNulo`
 
@@ -193,6 +202,54 @@ func int main() {
         int number = noNulo(value);
         shout(number); // 42
     }
+    return 0;
+}
+```
+
+## Numeric pointer helpers
+
+These functions update the number stored at a `Ptr<T>`. Pass a mutable variable's address with `&`. Use the pointer and step type shown in the table.
+
+### `inc` and `dec`
+
+`inc` adds one to the pointed value. `dec` subtracts one. Both functions also have overloads that add or subtract a step:
+
+| Pointer type | Step type |
+| :--- | :--- |
+| `Ptr<long>` | `int` |
+| `Ptr<int>` | `int` |
+| `Ptr<small>` | `small` |
+| `Ptr<byte>` | `byte` |
+| `Ptr<double>` | `int` |
+| `Ptr<float>` | `int` |
+
+```c
+import core;
+
+func int main() {
+    int score = 10;
+    inc(&score);       // 11
+    inc(&score, 4);    // 15
+    dec(&score, 3);    // 12
+    shout(score);
+    return 0;
+}
+```
+
+### `sum`, `sub`, `mul`, and `div`
+
+These functions add, subtract, multiply, or divide the pointed value by the supplied number. They support `long`, `int`, `small`, and `byte`. The pointer type and the second argument must match. These helpers do not have `float` or `double` overloads. Use a nonzero divisor with `div`.
+
+```c
+import core;
+
+func int main() {
+    int value = 12;
+    sum(&value, 4);  // 16
+    sub(&value, 2);  // 14
+    mul(&value, 3);  // 42
+    div(&value, 7);  // 6
+    shout(value);
     return 0;
 }
 ```

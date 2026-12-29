@@ -28,6 +28,7 @@ export default defineConfig({
             { text: 'Input & Output', link: '/guide/io' },
             { text: 'Imports', link: '/guide/imports' },
             { text: 'Core Library', link: '/guide/core-library' },
+            { text: 'String Library', link: '/guide/str-library' },
             { text: 'Null Safety & Type Narrowing', link: '/guide/null-safety' },
             { text: 'Pointers', link: '/guide/pointers' },
             { text: 'Memory Management', link: '/guide/alloc' }

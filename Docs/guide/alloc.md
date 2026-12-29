@@ -37,6 +37,7 @@ func int main() {
 
 ::: info
 - **Specify the element type.** Supported element types are `byte`, `small`, `int`, `long`, `float`, `double`, and `bool`/`boolean`. But `string` and pointer element types are not supported.
+- **`OwnedPtr<string>` is allowed.** This restriction applies only to `alloc<string>(...)`; string owners can be returned by library functions such as `concat`.
 - **Store the result directly in an `OwnedPtr<T>` variable.** An allocation result cannot be discarded or nested in another call.
 ::: 
 
@@ -109,9 +110,24 @@ After `move(owner)`, the source is invalid and cannot be read, moved again, or f
 
 The compiler emits a `free` for each still-live owner when its lexical scope ends, including function parameters and locals. An explicit `free(owner)` clears the handle, so scope-exit cleanup is then a harmless no-op. Returning an owner evaluates the return value first and then cleans up other owners in the function's active scopes. Use `return move(owner)` to preserve the returned allocation.
 
+An owner-producing function may return `nulo("reason")` when it has no allocation to transfer. Read that reason with `getReason(owner)`; this does not consume the owner, and the reason is preserved by `move`:
+
+```c
+func OwnedPtr<int> noValues() {
+    return nulo("allocation was not attempted");
+}
+
+func int main() {
+    OwnedPtr<int> original = noValues();
+    OwnedPtr<int> values = move(original);
+    shout(getReason(values));
+    return 0;
+}
+```
+
 ## Returning an Owner from C
 
-An `externo` function may return `OwnedPtr<T>`. Since the owner also carries a capacity, Glue uses two output parameters in the C ABI rather than returning its internal LLVM aggregate by value:
+An `externo` function may return `OwnedPtr<T>`. Glue lowers it to `void` in the C ABI and adds three hidden output parameters rather than returning its internal aggregate by value: `T **out_data`, `size_t *out_capacity`, and `const char **out_reason`. Capacity is measured in elements, not bytes:
 
 ```c
 externo func OwnedPtr<int> createValues();
@@ -137,11 +153,12 @@ The matching C function has this shape:
 #include <stddef.h>
 #include <stdlib.h>
 
-void createValues(int **out_data, size_t *out_capacity) {
+void createValues(int **out_data, size_t *out_capacity, const char **out_reason) {
     int *data = malloc(2 * sizeof(*data));
     if (data == NULL) {
         *out_data = NULL;
         *out_capacity = 0;
+        *out_reason = "allocation failed in C";
         return;
     }
 
@@ -149,10 +166,13 @@ void createValues(int **out_data, size_t *out_capacity) {
     data[1] = 7;
     *out_data = data;
     *out_capacity = 2; /* Number of int elements, not bytes. */
+    *out_reason = "created by C";
 }
 ```
 
-The returned pointer and capacity become one Glue `OwnedPtr<int>`. The receiving variable is its owner and is responsible for releasing it. Return `NULL` with capacity `0` to represent `nulo`. For functions with ordinary C parameters, Glue places the two hidden output pointers before those declared parameters. The returned allocation must be compatible with C `free`, because Glue's `free` and scope-exit cleanup use that allocator.
+The returned pointer, capacity, and reason become one Glue `OwnedPtr<int>`. Read the reason with `getReason(owner)`. Return `NULL` with capacity `0` to represent `nulo`; setting `*out_reason` still lets the empty owner carry a reason. If `*out_reason` is `NULL`, Glue uses an empty string. The reason must point to a null-terminated string that remains valid while the Glue owner may be used. For functions with ordinary C parameters, Glue places all three hidden output pointers before those declared parameters. The returned allocation must be compatible with C `free`, because Glue's `free` and scope-exit cleanup use that allocator.
+
+The reason is not passed to C when an `OwnedPtr<T>` is passed as a function parameter; that parameter is still expanded to `(T *, size_t)`.
 
 ## Passing an Owner to C
 
@@ -173,7 +193,7 @@ func int main() {
 }
 ```
 
-The matching C function receives two ordinary parameters, the element pointer and its capacity in elements:
+The matching C function receives two ordinary parameters for this owner, the element pointer and its capacity in elements:
 
 ```c
 #include <stddef.h>
@@ -190,7 +210,22 @@ int consume_values(int *values, size_t capacity) {
 }
 ```
 
-After the call, the C function owns the allocation: it must free it or transfer it onward, and Glue will not release the moved-from variable during scope cleanup. Passing a live owner without `move(owner)` is rejected. Passing `nulo` is allowed and becomes `NULL, 0`. If an `externo` function both returns `OwnedPtr<T>` and accepts owner parameters, its hidden return slots (`T **out_data`, `size_t *out_capacity`) come first. The declared parameters then follow in declaration order, with each `OwnedPtr<T>` expanded in place to `(T *, size_t)`. 
+After the call, the C function owns the allocation: it must free it or transfer it onward, and Glue will not release the moved-from variable during scope cleanup. Passing a live owner without `move(owner)` is rejected. Passing `nulo` is allowed and becomes `NULL, 0`. The owner reason is not part of the parameters passed to C; if C returns an `OwnedPtr<T>`, it can provide a reason through the hidden `out_reason` slot.
+
+For example, this Glue declaration:
+
+```c
+externo func OwnedPtr<int> transform(OwnedPtr<int> input, int flags);
+```
+
+has this C ABI shape:
+
+```c
+void transform(int **out_data, size_t *out_capacity, const char **out_reason,
+               int *input, size_t input_capacity, int flags);
+```
+
+The three hidden return slots come first. Declared parameters then follow in order, with each `OwnedPtr<T>` expanded in place to `(T *, size_t)`; ordinary parameters keep their declared C representation.
 
 ::: warning
  `OwnedPtr<T>` stores its allocation capacity in elements, and `owner[index]` checks the index against that capacity at runtime. This check does not cover pointer arithmetic such as `*(owner + index)`, or ordinary `Ptr<T>`/`NuloPtr<T>` values, which do not carry capacity metadata. Keep the original owner handle for `free` and use indexed access when you need the bounds check.

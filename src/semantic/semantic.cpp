@@ -645,6 +645,25 @@ SymbolInfo* SemanticAnalyzer::visitFunctionCall(const ASTNode* node) {
     std::string funcName = node->value;
     node->resolvedFunctionName.clear();
 
+    if (funcName == "getReason" && node->children.size() == 1 &&
+        node->children[0]->type == NodeType::IDENTIFIER) {
+        SymbolInfo* argument = symbolTable.lookup(node->children[0]->value);
+        if (argument && isOwnedPointerTypeName(argument->type)) {
+            if (argument->status == Status::Released) {
+                expect("Compile Error: allocation handle '" + node->children[0]->value + "' was used after free",
+                       node->children[0]->line, node->children[0]->column);
+            }
+            if (argument->status == Status::Moved) {
+                expect("Compile Error: allocation handle '" + node->children[0]->value + "' was used after move",
+                       node->children[0]->line, node->children[0]->column);
+            }
+            node->resolvedFunctionName = "getReasonOwnedPtr";
+            builtinAllocationInfo = SymbolInfo{};
+            builtinAllocationInfo.type = "string";
+            return &builtinAllocationInfo;
+        }
+    }
+
     if (funcName == "alloc") {
         if (node->typeArgumentName.empty()) {
             expect("Compile Error: alloc requires an explicit element type, for example alloc<int>(count)",

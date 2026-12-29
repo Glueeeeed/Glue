@@ -147,6 +147,7 @@ llvm::FunctionType *CodeGenerator::buildLLVMFunctionType(const ASTNode *node, st
         if (abi.ownedPointerReturn) {
             paramTypes.push_back(builder.getPtrTy());
             paramTypes.push_back(builder.getPtrTy());
+            paramTypes.push_back(builder.getPtrTy());
         } else if (abi.nullableReturn) {
             paramTypes.push_back(builder.getPtrTy());
         }
@@ -721,6 +722,11 @@ void CodeGenerator::visitAssignment(const ASTNode *node) {
 llvm::Value *CodeGenerator::visitFunction(const ASTNode *node) {
     std::string functionName = node->resolvedFunctionName.empty() ? node->value : node->resolvedFunctionName;
 
+    if (functionName == "getReasonOwnedPtr") {
+        llvm::Value* owner = visitExpression(node->children[0].get());
+        return builder.CreateExtractValue(owner, 2, "owned.reason");
+    }
+
     if (functionName == "move") {
         const ASTNode* argument = node->children[0].get();
         namedValuesStruct* source = lookupNamedValue(argument->value);
@@ -786,6 +792,7 @@ llvm::Value *CodeGenerator::visitFunction(const ASTNode *node) {
         llvm::Value *allocatedValue = llvm::PoisonValue::get(ownerType);
         allocatedValue = builder.CreateInsertValue(allocatedValue, ownedAddress, 0);
         allocatedValue = builder.CreateInsertValue(allocatedValue, ownedCapacity, 1);
+        allocatedValue = builder.CreateInsertValue(allocatedValue, builder.CreateGlobalString(""), 2);
         builder.CreateBr(mergeBlock);
         llvm::BasicBlock *allocatedEnd = builder.GetInsertBlock();
 
@@ -1032,6 +1039,7 @@ llvm::Value *CodeGenerator::visitFunction(const ASTNode *node) {
         llvm::AllocaInst* externalReturnStorage = nullptr;
         llvm::AllocaInst* externalOwnerAddressStorage = nullptr;
         llvm::AllocaInst* externalOwnerCapacityStorage = nullptr;
+        llvm::AllocaInst* externalOwnerReasonStorage = nullptr;
         llvm::IntegerType* externalOwnerCapacityType = nullptr;
         if (abi.ownedPointerReturn) {
             externalOwnerCapacityType = module->getDataLayout().getIntPtrType(context);
@@ -1039,12 +1047,17 @@ llvm::Value *CodeGenerator::visitFunction(const ASTNode *node) {
                                                                  "external_owner_address");
             externalOwnerCapacityStorage = builder.CreateAlloca(externalOwnerCapacityType, nullptr,
                                                                   "external_owner_capacity");
+            externalOwnerReasonStorage = builder.CreateAlloca(builder.getPtrTy(), nullptr,
+                                                                "external_owner_reason");
             builder.CreateStore(llvm::ConstantPointerNull::get(builder.getPtrTy()),
                                 externalOwnerAddressStorage);
             builder.CreateStore(llvm::ConstantInt::get(externalOwnerCapacityType, 0),
                                 externalOwnerCapacityStorage);
+            builder.CreateStore(llvm::ConstantPointerNull::get(builder.getPtrTy()),
+                                externalOwnerReasonStorage);
             args.push_back(externalOwnerAddressStorage);
             args.push_back(externalOwnerCapacityStorage);
+            args.push_back(externalOwnerReasonStorage);
         } else if (abi.nullableReturn) {
             llvm::StructType* externalReturnType = getExternalNullableLLVMType(abi.returnType);
             externalReturnStorage = builder.CreateAlloca(externalReturnType, nullptr, "external_return");
@@ -1113,15 +1126,22 @@ llvm::Value *CodeGenerator::visitFunction(const ASTNode *node) {
                                                        "external_owner_address_value");
             llvm::Value* capacity = builder.CreateLoad(externalOwnerCapacityType, externalOwnerCapacityStorage,
                                                         "external_owner_capacity_value");
+            llvm::Value* reason = builder.CreateLoad(builder.getPtrTy(), externalOwnerReasonStorage,
+                                                      "external_owner_reason_value");
             llvm::Value* hasAddress = builder.CreateIsNotNull(address, "external_owner_present");
             capacity = builder.CreateSelect(
                 hasAddress, capacity, llvm::ConstantInt::get(externalOwnerCapacityType, 0),
                 "external_owner_normalized_capacity");
+            llvm::Value* nullReason = llvm::ConstantPointerNull::get(builder.getPtrTy());
+            llvm::Value* reasonIsNull = builder.CreateICmpEQ(reason, nullReason, "external_owner_reason_is_null");
+            reason = builder.CreateSelect(reasonIsNull, builder.CreateGlobalString(""), reason,
+                                          "external_owner_reason_default");
 
             llvm::Type* ownerType = getLLVMType(abi.returnType, true, true);
             llvm::Value* owner = llvm::PoisonValue::get(ownerType);
             owner = builder.CreateInsertValue(owner, address, 0);
             owner = builder.CreateInsertValue(owner, capacity, 1);
+            owner = builder.CreateInsertValue(owner, reason, 2);
             return owner;
         }
         if (abi.nullableReturn) {

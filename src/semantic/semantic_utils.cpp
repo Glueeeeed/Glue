@@ -313,10 +313,11 @@ void SemanticAnalyzer::visitReturn(const ASTNode* node) {
             }
             NodeType retType = inferType(exprNode);
             bool retIsNullable = isExprNullable(exprNode);
-            const bool returningNuloPointer = exprNode->type == NodeType::NULO &&
-                                               (isPointerTypeName(currentFunctionReturnType) ||
-                                                isOwnedPointerTypeName(currentFunctionReturnType)) &&
-                                               currentFunctionIsNullable;
+            const bool returningNuloPointer =
+                (exprNode->type == NodeType::NULO || exprNode->type == NodeType::NULO_WITH_REASON) &&
+                (isPointerTypeName(currentFunctionReturnType) ||
+                 isOwnedPointerTypeName(currentFunctionReturnType)) &&
+                currentFunctionIsNullable;
 
             bool expectedIsInt = (currentFunctionReturnType == "byte" || currentFunctionReturnType == "small" ||
                                   currentFunctionReturnType == "int" || currentFunctionReturnType == "long");
