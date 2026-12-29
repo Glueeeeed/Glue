@@ -832,6 +832,10 @@ llvm::Value *CodeGenerator::visitFunction(const ASTNode *node) {
     }
 
     if (functionName == "shin") {
+
+
+        // TODO: Refactor shin: add optional arguments to shin() for example custom  buffer or text to print with printf, remove memory leak
+
         auto mallocFunc = module->getOrInsertFunction(
             "malloc", llvm::FunctionType::get(builder.getPtrTy(), {builder.getInt64Ty()}, false));
         llvm::Value *buffer = builder.CreateCall(mallocFunc, {builder.getInt64(1024)});
@@ -927,6 +931,17 @@ llvm::Value *CodeGenerator::visitFunction(const ASTNode *node) {
         llvm::Value *fmt = builder.CreateGlobalString(format);
         args.insert(args.begin(), fmt);
         return builder.CreateCall(printfFunc, args);
+    }
+
+
+    if (functionName == "capacity") {
+        const ASTNode* argument = node->children[0].get();
+        namedValuesStruct* var = lookupNamedValue(argument->value);
+        llvm::Type *allocType = var->pointer->getAllocatedType();
+        if (allocType->isArrayTy()) {
+            auto *arrayType = llvm::cast<llvm::ArrayType>(allocType);
+            return builder.getInt32(arrayType->getNumElements());
+        }
     }
 
 

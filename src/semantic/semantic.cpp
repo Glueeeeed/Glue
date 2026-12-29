@@ -247,7 +247,8 @@ NodeType SemanticAnalyzer::inferType(const ASTNode* node) {
             SymbolInfo* functionInfo = visitFunctionCall(node);
 
             static const std::unordered_map<std::string_view, NodeType> builtins = {
-                {"shin", NodeType::TOKEN_STRING}
+                {"shin", NodeType::TOKEN_STRING},
+                {"capacity", NodeType::NUMBER},
             };
 
             if (auto it = builtins.find(node->value); it != builtins.end()) {
@@ -798,6 +799,26 @@ SymbolInfo* SemanticAnalyzer::visitFunctionCall(const ASTNode* node) {
             if (inferType(argument.get()) == NodeType::POINTER) {
                 expect("Compile Error: 'shout' cannot print a pointer value as a string",
                        argument->line, argument->column);
+            }
+        }
+        return nullptr;
+    }
+
+    if (funcName == "capacity") {
+        if (node->children.size() != 1) {
+            expect("Compile Error: function 'capacity' must be called with a single argument");
+        }
+
+        for (const auto& argument : node->children) {
+            if (argument->type != NodeType::IDENTIFIER) {
+                expect("Compile Error: function 'capacity' accepts only array arguments", argument->line, argument->column);
+            }
+            SymbolInfo* info = symbolTable.lookup(argument->value);
+            if (!info) {
+                expect("Compile Error: invalid argument '" + argument->value + "'", argument->line, argument->column);
+            }
+            if (!info->isArray) {
+                expect("Compile Error: function 'capacity' accepts only array arguments", argument->line, argument->column);
             }
         }
         return nullptr;
