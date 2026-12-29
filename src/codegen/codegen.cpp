@@ -832,16 +832,42 @@ llvm::Value *CodeGenerator::visitFunction(const ASTNode *node) {
     }
 
     if (functionName == "shin") {
+        llvm::LLVMContext &ctx = module->getContext();
 
-
-        // TODO: Refactor shin: add optional arguments to shin() for example custom  buffer or text to print with printf, remove memory leak
-
-        auto mallocFunc = module->getOrInsertFunction(
-            "malloc", llvm::FunctionType::get(builder.getPtrTy(), {builder.getInt64Ty()}, false));
+        auto mallocType = llvm::FunctionType::get(
+            builder.getPtrTy(), {builder.getInt64Ty()}, false);
+        llvm::FunctionCallee mallocFunc = module->getOrInsertFunction("malloc", mallocType);
         llvm::Value *buffer = builder.CreateCall(mallocFunc, {builder.getInt64(1024)});
 
-        auto scanfFunc = module->getOrInsertFunction(
-            "scanf", llvm::FunctionType::get(builder.getInt32Ty(), {builder.getPtrTy()}, true));
+        auto registerType = llvm::FunctionType::get(
+            builder.getInt32Ty(), {builder.getPtrTy()}, false);
+        llvm::FunctionCallee shinBufferFunc =
+            module->getOrInsertFunction("glue_register_shin_buffer", registerType);
+        llvm::Value *registered = builder.CreateCall(shinBufferFunc, {buffer});
+
+        llvm::Function *parentFunc = builder.GetInsertBlock()->getParent();
+        llvm::BasicBlock *okBB = llvm::BasicBlock::Create(ctx, "shin.ok", parentFunc);
+        llvm::BasicBlock *failBB = llvm::BasicBlock::Create(ctx, "shin.fail", parentFunc);
+        llvm::Value *ok = builder.CreateICmpNE(registered, builder.getInt32(0));
+        builder.CreateCondBr(ok, okBB, failBB);
+
+        builder.SetInsertPoint(failBB);
+        auto freeType = llvm::FunctionType::get(
+            builder.getVoidTy(), {builder.getPtrTy()}, false);
+        llvm::FunctionCallee freeFunc = module->getOrInsertFunction("free", freeType);
+        builder.CreateCall(freeFunc, {buffer});
+        auto abortType = llvm::FunctionType::get(
+            builder.getVoidTy(), {builder.getPtrTy()}, false);
+        llvm::FunctionCallee abortFunc = module->getOrInsertFunction("glue_abortar", abortType);
+        llvm::Value *errorMessage = builder.CreateGlobalString("Failed to register shin buffer");
+        builder.CreateCall(abortFunc, {errorMessage});
+        builder.CreateUnreachable();
+
+        builder.SetInsertPoint(okBB);
+
+        auto scanfType = llvm::FunctionType::get(
+            builder.getInt32Ty(), {builder.getPtrTy()}, true);
+        llvm::FunctionCallee scanfFunc = module->getOrInsertFunction("scanf", scanfType);
         llvm::Value *fmt = builder.CreateGlobalString("%1023s");
         builder.CreateCall(scanfFunc, {fmt, buffer});
 
