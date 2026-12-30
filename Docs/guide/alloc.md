@@ -48,6 +48,32 @@ If calculating `count * sizeof(T)` would overflow, or if the allocator cannot pr
 
 
 
+## Buffer Capacity and `reserve`
+
+`capacity(owner)` returns the number of elements currently allocated for an `OwnedPtr<T>`. `reserve(owner, count)` ensures that the buffer can hold at least `count` elements and returns `true` on success:
+
+```c
+func int main() {
+    OwnedPtr<int> values = alloc<int>(2);
+    if (values == nulo) {
+        return 1;
+    }
+
+    values[0] = 10;
+    values[1] = 20;
+
+    if (!reserve(values, 4)) {
+        return 2;
+    }
+    values[2] = 30;
+
+    free(values);
+    return 0;
+}
+```
+
+The requested count is a capacity, not a logical length. `reserve` does not add elements or initialize newly allocated space, so write an element before reading it and track the number of used elements separately if needed. If the current capacity is already large enough, the call succeeds without shrinking or moving the buffer. A negative count, size overflow, or failed allocation returns `false`; on failure, the existing owner and its contents remain valid. Calling `reserve` on an empty owner with a positive count attempts to allocate a buffer.
+
 ## Releasing Memory
 
 - `free` accepts only an `OwnedPtr<T>` variable, or the literal `nulo`.

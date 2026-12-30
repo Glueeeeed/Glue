@@ -1,6 +1,6 @@
 # Arrays
 
-An array stores several values of the same type. In Glue, its size is fixed and it has one dimension. Write the type, size in square brackets, name, and starting values in braces:
+An array stores several values of the same type. The built-in array type has a fixed size and one dimension. Write the type, size in square brackets, name, and starting values in braces:
 
 ```c
 int[3] scores = {10, 20, 30};

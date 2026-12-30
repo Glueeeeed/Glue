@@ -249,11 +249,14 @@ NodeType SemanticAnalyzer::inferType(const ASTNode* node) {
             static const std::unordered_map<std::string_view, NodeType> builtins = {
                 {"shin", NodeType::TOKEN_STRING},
                 {"buffin", NodeType::TOKEN_STRING},
-                {"capacity", NodeType::NUMBER},
+                {"reserve", NodeType::BOOLEAN},
             };
 
             if (auto it = builtins.find(node->value); it != builtins.end()) {
                 return it->second;
+            }
+            if (node->value == "capacity") {
+                return node->resolvedTypeName == "long" ? NodeType::NUMBER_LONG : NodeType::NUMBER;
             }
 
             if (node->value == "alloc") {
@@ -857,7 +860,7 @@ SymbolInfo* SemanticAnalyzer::visitFunctionCall(const ASTNode* node) {
             expect("Compile Error: alloc<T> cannot be nested in a function argument",
                    argument->line, argument->column);
         }
-        if (argument->type == NodeType::IDENTIFIER) {
+        if (argument->type == NodeType::IDENTIFIER && funcName != "capacity" && funcName != "reserve") {
             if (SymbolInfo* info = symbolTable.lookup(argument->value); info && info->status == Status::Owned) {
                 expect("Compile Error: an OwnedPtr cannot be copied or passed to a function without move(owner)",
                        argument->line, argument->column);
@@ -878,21 +881,90 @@ SymbolInfo* SemanticAnalyzer::visitFunctionCall(const ASTNode* node) {
     if (funcName == "capacity") {
         if (node->children.size() != 1) {
             expect("Compile Error: function 'capacity' must be called with a single argument");
+            return nullptr;
         }
 
-        for (const auto& argument : node->children) {
-            if (argument->type != NodeType::IDENTIFIER) {
-                expect("Compile Error: function 'capacity' accepts only array arguments", argument->line, argument->column);
+        const ASTNode* argument = node->children[0].get();
+        if (argument->type != NodeType::IDENTIFIER) {
+            expect("Compile Error: function 'capacity' accepts only array or OwnedPtr arguments",
+                   argument->line, argument->column);
+            return nullptr;
+        }
+
+        SymbolInfo* info = symbolTable.lookup(argument->value);
+        if (!info) {
+            expect("Compile Error: invalid argument '" + argument->value + "'", argument->line, argument->column);
+            return nullptr;
+        }
+        if (isOwnedPointerTypeName(info->type)) {
+            if (info->status == Status::Released) {
+                expect("Compile Error: allocation handle '" + argument->value + "' was used after free",
+                       argument->line, argument->column);
+            } else if (info->status == Status::Moved) {
+                expect("Compile Error: allocation handle '" + argument->value + "' was used after move",
+                       argument->line, argument->column);
             }
-            SymbolInfo* info = symbolTable.lookup(argument->value);
-            if (!info) {
-                expect("Compile Error: invalid argument '" + argument->value + "'", argument->line, argument->column);
-            }
-            if (!info->isArray) {
-                expect("Compile Error: function 'capacity' accepts only array arguments", argument->line, argument->column);
-            }
+            node->resolvedTypeName = "long";
+        } else if (!info->isArray) {
+            expect("Compile Error: function 'capacity' accepts only array or OwnedPtr arguments",
+                   argument->line, argument->column);
+        } else {
+            node->resolvedTypeName = "int";
         }
         return nullptr;
+    }
+
+    if (funcName == "reserve") {
+        if (node->children.size() != 2) {
+            expect("Compile Error: reserve expects an OwnedPtr variable and an element capacity",
+                   node->line, node->column);
+            return nullptr;
+        }
+
+        const ASTNode* ownerNode = node->children[0].get();
+        if (ownerNode->type != NodeType::IDENTIFIER) {
+            expect("Compile Error: reserve accepts only an OwnedPtr variable",
+                   ownerNode->line, ownerNode->column);
+            return nullptr;
+        }
+
+        SymbolInfo* owner = symbolTable.lookup(ownerNode->value);
+        if (!owner) {
+            expect("Compile Error: variable '" + ownerNode->value + "' is not declared in this scope",
+                   ownerNode->line, ownerNode->column);
+            return nullptr;
+        }
+        if (!isOwnedPointerTypeName(owner->type) || !isSupportedPointerTypeName(owner->type) ||
+            ownedPointerElementTypeName(owner->type) == "string" ||
+            isPointerTypeName(ownedPointerElementTypeName(owner->type)) ||
+            isOwnedPointerTypeName(ownedPointerElementTypeName(owner->type))) {
+            expect("Compile Error: reserve supports only OwnedPtr of scalar allocation types",
+                   ownerNode->line, ownerNode->column);
+            return nullptr;
+        }
+        ownerNode->resolvedTypeName = owner->type;
+        if (owner->isConst) {
+            expect("Compile Error: cannot reserve a constant allocation handle '" + ownerNode->value + "'",
+                   ownerNode->line, ownerNode->column);
+        }
+        if (owner->status == Status::Released) {
+            expect("Compile Error: allocation handle '" + ownerNode->value + "' was used after free",
+                   ownerNode->line, ownerNode->column);
+        } else if (owner->status == Status::Moved) {
+            expect("Compile Error: allocation handle '" + ownerNode->value + "' was used after move",
+                   ownerNode->line, ownerNode->column);
+        }
+
+        const NodeType countType = inferType(node->children[1].get());
+        if (!isIntegerType(countType) || isExprNullable(node->children[1].get())) {
+            expect("Compile Error: reserve capacity must be a non-nullable integer",
+                   node->children[1]->line, node->children[1]->column);
+        }
+
+        node->resolvedTypeName = "bool";
+        builtinAllocationInfo = SymbolInfo{};
+        builtinAllocationInfo.type = "bool";
+        return &builtinAllocationInfo;
     }
 
     if (funcName == "shin") {

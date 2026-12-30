@@ -808,6 +808,97 @@ llvm::Value *CodeGenerator::visitFunction(const ASTNode *node) {
         return result;
     }
 
+    if (functionName == "reserve") {
+        const ASTNode* ownerNode = node->children[0].get();
+        namedValuesStruct* variable = lookupNamedValue(ownerNode->value);
+        if (!variable) {
+            expect("Compile Error: reserve target '" + ownerNode->value + "' has no runtime storage");
+            return nullptr;
+        }
+
+        llvm::Type* ownerType = variable->pointer->getAllocatedType();
+        llvm::Value* owner = builder.CreateLoad(ownerType, variable->pointer, "reserve.owner");
+        llvm::Value* address = builder.CreateExtractValue(owner, 0, "reserve.address");
+        llvm::Value* oldCapacity = builder.CreateExtractValue(owner, 1, "reserve.old_capacity");
+        llvm::Value* requestedCount = visitExpression(node->children[1].get());
+        if (!requestedCount) return nullptr;
+
+        const std::string elementTypeName = ownedPointerElementTypeName(ownerNode->resolvedTypeName);
+        llvm::Type* elementType = getLLVMType(elementTypeName);
+        const uint64_t elementSize = module->getDataLayout().getTypeAllocSize(elementType).getFixedValue();
+        llvm::IntegerType* sizeType = module->getDataLayout().getIntPtrType(context);
+        const unsigned sizeBits = sizeType->getBitWidth();
+        const uint64_t maxSize = sizeBits >= 64
+                                     ? std::numeric_limits<uint64_t>::max()
+                                     : (uint64_t{1} << sizeBits) - 1;
+        const uint64_t maxCount = maxSize / elementSize;
+
+        if (requestedCount->getType()->getIntegerBitWidth() < 64) {
+            requestedCount = builder.CreateSExt(requestedCount, builder.getInt64Ty(), "reserve.count.ext");
+        }
+        llvm::Value* nonNegative = builder.CreateICmpSGE(requestedCount, builder.getInt64(0),
+                                                          "reserve.count.nonnegative");
+        llvm::Value* fitsSize = builder.CreateICmpULE(requestedCount, builder.getInt64(maxCount),
+                                                       "reserve.count.fits");
+        llvm::Value* validCount = builder.CreateAnd(nonNegative, fitsSize, "reserve.count.valid");
+
+        llvm::Function* currentFunction = builder.GetInsertBlock()->getParent();
+        llvm::BasicBlock* validBlock = llvm::BasicBlock::Create(context, "reserve.valid", currentFunction);
+        llvm::BasicBlock* invalidBlock = llvm::BasicBlock::Create(context, "reserve.invalid", currentFunction);
+        llvm::BasicBlock* reuseBlock = llvm::BasicBlock::Create(context, "reserve.reuse", currentFunction);
+        llvm::BasicBlock* growBlock = llvm::BasicBlock::Create(context, "reserve.grow", currentFunction);
+        llvm::BasicBlock* successBlock = llvm::BasicBlock::Create(context, "reserve.success", currentFunction);
+        llvm::BasicBlock* failureBlock = llvm::BasicBlock::Create(context, "reserve.failure", currentFunction);
+        llvm::BasicBlock* mergeBlock = llvm::BasicBlock::Create(context, "reserve.result", currentFunction);
+        builder.CreateCondBr(validCount, validBlock, invalidBlock);
+
+        builder.SetInsertPoint(invalidBlock);
+        builder.CreateBr(mergeBlock);
+        llvm::BasicBlock* invalidEnd = builder.GetInsertBlock();
+
+        builder.SetInsertPoint(validBlock);
+        llvm::Value* requestedSize = requestedCount;
+        if (requestedSize->getType() != sizeType) {
+            requestedSize = builder.CreateIntCast(requestedSize, sizeType, false, "reserve.count.size_t");
+        }
+        llvm::Value* mustGrow = builder.CreateICmpUGT(requestedSize, oldCapacity, "reserve.must_grow");
+        builder.CreateCondBr(mustGrow, growBlock, reuseBlock);
+
+        builder.SetInsertPoint(reuseBlock);
+        builder.CreateBr(mergeBlock);
+        llvm::BasicBlock* reuseEnd = builder.GetInsertBlock();
+
+        builder.SetInsertPoint(growBlock);
+        llvm::Value* byteCount = builder.CreateMul(
+            requestedSize, llvm::ConstantInt::get(sizeType, elementSize), "reserve.byte_count");
+        llvm::FunctionCallee reallocFunction = module->getOrInsertFunction(
+            "realloc", llvm::FunctionType::get(builder.getPtrTy(), {builder.getPtrTy(), sizeType}, false));
+        llvm::Value* newAddress = builder.CreateCall(reallocFunction, {address, byteCount}, "reserve.new_address");
+        llvm::Value* allocationSucceeded = builder.CreateIsNotNull(newAddress, "reserve.succeeded");
+        builder.CreateCondBr(allocationSucceeded, successBlock, failureBlock);
+
+        builder.SetInsertPoint(successBlock);
+        llvm::Value* updatedOwner = builder.CreateInsertValue(owner, newAddress, 0, "reserve.updated_address");
+        updatedOwner = builder.CreateInsertValue(updatedOwner, requestedSize, 1, "reserve.updated_capacity");
+        updatedOwner = builder.CreateInsertValue(updatedOwner, builder.CreateGlobalString(""), 2,
+                                                  "reserve.updated_reason");
+        builder.CreateStore(updatedOwner, variable->pointer);
+        builder.CreateBr(mergeBlock);
+        llvm::BasicBlock* successEnd = builder.GetInsertBlock();
+
+        builder.SetInsertPoint(failureBlock);
+        builder.CreateBr(mergeBlock);
+        llvm::BasicBlock* failureEnd = builder.GetInsertBlock();
+
+        builder.SetInsertPoint(mergeBlock);
+        llvm::PHINode* result = builder.CreatePHI(builder.getInt1Ty(), 4, "reserve.result.value");
+        result->addIncoming(builder.getInt1(false), invalidEnd);
+        result->addIncoming(builder.getInt1(true), reuseEnd);
+        result->addIncoming(builder.getInt1(true), successEnd);
+        result->addIncoming(builder.getInt1(false), failureEnd);
+        return result;
+    }
+
     if (functionName == "free") {
         const ASTNode *argument = node->children[0].get();
         if (argument->type == NodeType::NULO) return nullptr;
@@ -903,6 +994,7 @@ llvm::Value *CodeGenerator::visitFunction(const ASTNode *node) {
         llvm::FunctionCallee freeFunc = module->getOrInsertFunction("free", freeType);
         builder.CreateCall(freeFunc, {buffer});
         emitAbortar("Failed to register shin buffer");
+         builder.CreateUnreachable();
         builder.SetInsertPoint(okBB);
         auto shinLineType = llvm::FunctionType::get(
             builder.getPtrTy(), {builder.getPtrTy(), builder.getInt64Ty()}, false);
@@ -1011,6 +1103,14 @@ llvm::Value *CodeGenerator::visitFunction(const ASTNode *node) {
         if (allocType->isArrayTy()) {
             auto *arrayType = llvm::cast<llvm::ArrayType>(allocType);
             return builder.getInt32(arrayType->getNumElements());
+        }
+        if (var->isOwnedPtr) {
+            llvm::Value* owner = builder.CreateLoad(allocType, var->pointer, "capacity.owner");
+            llvm::Value* capacity = builder.CreateExtractValue(owner, 1, "capacity.elements");
+            if (capacity->getType() != builder.getInt64Ty()) {
+                capacity = builder.CreateIntCast(capacity, builder.getInt64Ty(), false, "capacity.long");
+            }
+            return capacity;
         }
     }
 
