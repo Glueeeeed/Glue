@@ -196,6 +196,7 @@ llvm::Value* CodeGenerator::unmarshalExternalNullable(const std::string& typeNam
 }
 
 void CodeGenerator::emitBoundsCheck(llvm::Value* index, llvm::Value* length) {
+    emitOwnedPointerCleanup(functionScopeDepth);
     auto check = module->getOrInsertFunction(
         "glue_check_bounds",
         llvm::FunctionType::get(builder.getVoidTy(),
@@ -207,7 +208,18 @@ void CodeGenerator::emitBoundsCheck(llvm::Value* index, llvm::Value* length) {
     builder.CreateCall(check, {index64, length64});
 }
 
+void CodeGenerator::emitAbortar(std::string msg) {
+    emitOwnedPointerCleanup(functionScopeDepth);
+    auto abortType = llvm::FunctionType::get(
+        builder.getVoidTy(), {builder.getPtrTy()}, false);
+    llvm::FunctionCallee abortFunc = module->getOrInsertFunction("glue_abortar", abortType);
+    llvm::Value *errorMessage = builder.CreateGlobalString(msg);
+    builder.CreateCall(abortFunc, {errorMessage});
+
+}
+
 void CodeGenerator::emitDivisionByZeroCheck(llvm::Value *divisor) {
+    emitOwnedPointerCleanup(functionScopeDepth);
     auto checkDivFunc = module->getOrInsertFunction(
         "glue_check_division_by_zero",
         llvm::FunctionType::get(builder.getVoidTy(), {divisor->getType()}, false));

@@ -902,15 +902,8 @@ llvm::Value *CodeGenerator::visitFunction(const ASTNode *node) {
             builder.getVoidTy(), {builder.getPtrTy()}, false);
         llvm::FunctionCallee freeFunc = module->getOrInsertFunction("free", freeType);
         builder.CreateCall(freeFunc, {buffer});
-        auto abortType = llvm::FunctionType::get(
-            builder.getVoidTy(), {builder.getPtrTy()}, false);
-        llvm::FunctionCallee abortFunc = module->getOrInsertFunction("glue_abortar", abortType);
-        llvm::Value *errorMessage = builder.CreateGlobalString("Failed to register shin buffer");
-        builder.CreateCall(abortFunc, {errorMessage});
-        builder.CreateUnreachable();
-
+        emitAbortar("Failed to register shin buffer");
         builder.SetInsertPoint(okBB);
-
         auto shinLineType = llvm::FunctionType::get(
             builder.getPtrTy(), {builder.getPtrTy(), builder.getInt64Ty()}, false);
         llvm::FunctionCallee shinLineFunc =
@@ -918,6 +911,11 @@ llvm::Value *CodeGenerator::visitFunction(const ASTNode *node) {
         builder.CreateCall(shinLineFunc, {buffer, builder.getInt64(1024)});
 
         return buffer;
+    }
+
+    if (functionName == "abortar") {
+        emitAbortar(node->children[0]->value + "\n");
+        return nullptr;
     }
 
 

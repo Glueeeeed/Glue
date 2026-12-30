@@ -645,6 +645,19 @@ SymbolInfo* SemanticAnalyzer::visitFunctionCall(const ASTNode* node) {
     std::string funcName = node->value;
     node->resolvedFunctionName.clear();
 
+    if (funcName == "abortar") {
+        if (node->children.size() != 1) {
+            expect("Compile Error: function 'abortar' expects only one argument");
+        }
+        const ASTNode* messageArg = node->children[0].get();
+        if (messageArg->type != NodeType::TOKEN_STRING) {
+            expect("Compile Error: function 'abortar' accepts only string argument",
+                   messageArg->line, messageArg->column);
+        }
+
+        return nullptr;
+    }
+
     if (funcName == "getReason" && node->children.size() == 1 &&
         node->children[0]->type == NodeType::IDENTIFIER) {
         SymbolInfo* argument = symbolTable.lookup(node->children[0]->value);

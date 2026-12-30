@@ -58,6 +58,7 @@ class CodeGenerator {
     void enterScope();
     void exitScope(bool cleanupOwnedPointers = true);
     void emitOwnedPointerCleanup(size_t firstScope);
+    void emitAbortar(std::string);
     namedValuesStruct* lookupNamedValue(const std::string& name);
     void visit(const ASTNode* node);
     void visitDeclaration(const ASTNode* node);

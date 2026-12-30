@@ -8,7 +8,7 @@
 #include <time.h>
 #include <stdint.h>
 
-void glue_abortar(const char *msg);
+
 
 /** 
 
