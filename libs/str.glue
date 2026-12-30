@@ -11,7 +11,9 @@ g*/
 g*/
 
 externo func OwnedPtr<string> glue_concat(string str1, string str2);
-externo func int string_length(string val);
+externo func int glue_string_length(string val);
+externo func OwnedPtr<string> glue_to_upper(string val);
+externo func OwnedPtr<string> glue_to_lower(string val);
 
 
 func OwnedPtr<string> concat(string str1, string str2) {
@@ -19,7 +21,15 @@ func OwnedPtr<string> concat(string str1, string str2) {
 }
 
 func int length(string val) {
-    return string_length(val);
+    return glue_string_length(val);
+}
+
+func OwnedPtr<string> toUpper(string val) {
+    return glue_to_upper(val);
+}
+
+func OwnedPtr<string> toLower(string val) {
+    return glue_to_lower(val);
 }
 
 

@@ -24,3 +24,39 @@ func int main() {
     return 0;
 }
 ```
+
+
+## `toUpper` Returns a modified string with all letters capitalized.
+
+
+```c
+import str;
+
+func int main() {
+    OwnedPtr<string> upper = toUpper("Hello");
+    if (upper == nulo) {
+        return 1;
+    }
+
+    shout(*upper);             // HELLO
+    return 0;
+}
+```
+
+
+## `toLower` Returns a modified string in which all letters are lowercase.
+
+
+```c
+import str;
+
+func int main() {
+    OwnedPtr<string> lower = toLower("HELLO");
+    if (lower == nulo) {
+        return 1;
+    }
+
+    shout(*lower);             // hello
+    return 0;
+}
+```

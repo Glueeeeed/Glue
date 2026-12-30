@@ -44,12 +44,77 @@ void glue_concat(char **out_data, size_t *out_capacity, const char **out_reason,
     *out_reason = "";
 }
 
-int32_t string_length(const char *val) {
+int32_t glue_string_length(const char *val) {
     if (val == NULL) {
         return -1;
     }
     size_t length = strlen(val);
     return length > INT32_MAX ? -1 : (int32_t)length;
+}
+
+void glue_to_upper(char **out_data, size_t *out_capacity, const char **out_reason, const char *str) {
+    if (out_data == NULL || out_capacity == NULL || out_reason == NULL) {
+        return;
+    }
+    if (str == NULL) {
+        *out_data = NULL;
+        *out_capacity = 0;
+        *out_reason = "toUpper: string is empty";
+        return;
+    }
+    size_t length = strlen(str) + 1;
+    char *data = malloc(length);
+    if (data == NULL) {
+        *out_data = NULL;
+        *out_capacity = 0;
+        *out_reason = "toUpper: malloc failed";
+        return;
+    }
+    memcpy(data,str,length);
+    char *text = data;
+    for (int i = 0; text[i] != '\0'; i++ ) {
+        if (text[i] >= 'a' && text[i] <= 'z') {
+            text[i] -= 32;
+        }
+    }
+
+    *out_data = data;
+    *out_capacity = 1;
+    *out_reason = "";
+
+}
+
+
+void glue_to_lower(char **out_data, size_t *out_capacity, const char **out_reason, const char *str) {
+    if (out_data == NULL || out_capacity == NULL || out_reason == NULL) {
+        return;
+    }
+    if (str == NULL) {
+        *out_data = NULL;
+        *out_capacity = 0;
+        *out_reason = "toUpper: string is empty";
+        return;
+    }
+    size_t length = strlen(str) + 1;
+    char *data = malloc(length);
+    if (data == NULL) {
+        *out_data = NULL;
+        *out_capacity = 0;
+        *out_reason = "toUpper: malloc failed";
+        return;
+    }
+    memcpy(data,str,length);
+    char *text = data;
+    for (int i = 0; text[i] != '\0'; i++ ) {
+        if (text[i] >= 'A' && text[i] <= 'Z') {
+            text[i] += 32;
+        }
+    }
+
+    *out_data = data;
+    *out_capacity = 1;
+    *out_reason = "";
+
 }
 
 
