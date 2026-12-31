@@ -306,36 +306,4 @@ Use a nullable return when the caller can decide what to do next. Use `abortar` 
 
 ## Nullable values in C `externo` functions
 
-Nullable values passed across the C boundary use a pointer to a C-compatible structure rather than passing a structure by value. This avoids relying on platform-specific structure argument and return conventions.
-
-For `int?`, define the matching structure in C and declare the Glue external function with a nullable parameter:
-
-```c
-#include <stdint.h>
-
-typedef struct {
-    uint8_t has_value;
-    int32_t value;
-    const char *reason;
-} GlueNullableInt;
-
-void inspect_number(const GlueNullableInt *number);
-```
-
-```c
-externo func void inspect_number(int? number);
-```
-
-Glue passes a pointer to this structure. `has_value` is `0` for `nulo` and `1` when `value` is present; `reason` is a NUL-terminated string, with `""` representing no reason. The fields must use the C types corresponding to the Glue base type (`int32_t` for `int`, `int16_t` for `small`, `int8_t` for `byte`, `int64_t` for `long`, `float`, `double`, `uint8_t` for `bool`, and `const char *` for `string`).
-
-A nullable return uses a hidden output parameter at the start of the C function's parameter list. For example:
-
-```c
-void find_number(GlueNullableInt *result, int32_t key);
-```
-
-```c
-externo func int? find_number(int key);
-```
-
-The C function writes `has_value`, `value`, and `reason` into `result`. Glue clears the output before calling C. If C leaves `reason` as `NULL`, Glue treats it as an empty string. Any returned string pointer must stay valid while Glue uses it. The memory is borrowed, so Glue must not free it. Like other `externo` functions, this requires native compilation and does not work with the JIT.
+Nullable values use pointers to matching C structures when they cross the native boundary. The structure layout depends on the underlying Glue type. See [C interoperability](c-abi.md#nullable-values) for each field mapping, nullable pointers, and the hidden output parameter used for nullable results.

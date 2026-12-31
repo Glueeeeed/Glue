@@ -115,7 +115,11 @@ llvm::StructType* CodeGenerator::getExternalNullableLLVMType(const std::string& 
     llvm::Type* valueType = (typeName == "bool" || typeName == "boolean")
                                 ? builder.getInt8Ty()
                                 : isOwnedPointerTypeName(typeName) ? builder.getPtrTy() : getLLVMType(typeName);
-    return llvm::StructType::get(context, {builder.getInt8Ty(), valueType, builder.getPtrTy(), builder.getInt64Ty()});
+    std::vector<llvm::Type*> fields = {builder.getInt8Ty(), valueType, builder.getPtrTy()};
+    if (isOwnedPointerTypeName(typeName)) {
+        fields.push_back(module->getDataLayout().getIntPtrType(context));
+    }
+    return llvm::StructType::get(context, fields);
 }
 
 llvm::Value* CodeGenerator::marshalExternalNullable(const std::string& typeName, llvm::Value* nullableValue) {
@@ -124,12 +128,15 @@ llvm::Value* CodeGenerator::marshalExternalNullable(const std::string& typeName,
     llvm::Value* hasValue = getNullableHasValue(nullableValue);
     llvm::Value* innerValue = getNullablePayload(nullableValue);
     llvm::Value* reason = builder.CreateExtractValue(nullableValue, 2, "external_reason");
-    llvm::Value* size = llvm::ConstantInt::get(builder.getInt64Ty(), 0);
+    llvm::Value* size = nullptr;
     if (isOwnedPointer) {
+        llvm::Type* externalCapacityType = externalType->getElementType(3);
         size = builder.CreateExtractValue(nullableValue, 1, "external_capacity");
-        if (size->getType() != builder.getInt64Ty()) {
-            size = builder.CreateIntCast(size, builder.getInt64Ty(), false, "external_capacity_cast");
+        if (size->getType() != externalCapacityType) {
+            size = builder.CreateIntCast(size, externalCapacityType, false, "external_capacity_cast");
         }
+        llvm::Value* noValueCapacity = llvm::ConstantInt::get(externalCapacityType, 0);
+        size = builder.CreateSelect(hasValue, size, noValueCapacity, "external_normalized_capacity");
     }
 
     hasValue = builder.CreateZExt(hasValue, builder.getInt8Ty(), "external_has_value_byte");
@@ -144,7 +151,9 @@ llvm::Value* CodeGenerator::marshalExternalNullable(const std::string& typeName,
     externalValue = builder.CreateInsertValue(externalValue, hasValue, 0);
     externalValue = builder.CreateInsertValue(externalValue, innerValue, 1);
     externalValue = builder.CreateInsertValue(externalValue, reason, 2);
-    externalValue = builder.CreateInsertValue(externalValue, size, 3);
+    if (isOwnedPointer) {
+        externalValue = builder.CreateInsertValue(externalValue, size, 3);
+    }
     return externalValue;
 }
 
@@ -153,9 +162,9 @@ llvm::Value* CodeGenerator::unmarshalExternalNullable(const std::string& typeNam
     llvm::Value* hasValue = builder.CreateICmpNE(hasValueByte, builder.getInt8(0), "external_has_value_bool");
     llvm::Value* innerValue = builder.CreateExtractValue(externalValue, 1, "external_value");
     llvm::Value* reason = builder.CreateExtractValue(externalValue, 2, "external_reason");
-    llvm::Value* size = builder.CreateExtractValue(externalValue, 3, "external_capacity");
 
     if (isOwnedPointerTypeName(typeName)) {
+        llvm::Value* size = builder.CreateExtractValue(externalValue, 3, "external_capacity");
         llvm::Type* ownerType = getLLVMType(typeName, true);
         llvm::StructType* ownerStruct = llvm::cast<llvm::StructType>(ownerType);
         llvm::Type* capacityType = ownerStruct->getElementType(1);

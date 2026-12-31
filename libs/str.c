@@ -3,45 +3,49 @@
 #include <stdlib.h>
 #include <string.h>
 
-void glue_concat(char **out_data, size_t *out_capacity, const char **out_reason, const char *str1, const char *str2) {
-    if (out_data == NULL || out_capacity == NULL || out_reason == NULL) {
+typedef struct {
+    uint8_t has_value;
+    char *value;
+    const char *reason;
+    size_t capacity;
+} GlueOwnedString;
+
+void glue_concat(GlueOwnedString *result, const char *str1, const char *str2) {
+    if (result == NULL) {
         return;
     }
+    result->has_value = 0;
+    result->value = NULL;
+    result->capacity = 0;
+    result->reason = "concat: allocation failed";
 
     if (str1 == NULL || str2 == NULL) {
-        *out_data = NULL;
-        *out_capacity = 0;
-        *out_reason = "concat: null input";
+        result->reason = "concat: null input";
         return;
     }
     size_t len1 = strlen(str1);
     size_t len2 = strlen(str2);
     if (len1 > SIZE_MAX - len2) {
-        *out_data = NULL;
-        *out_capacity = 0;
-        *out_reason = "concat: string too large";
+        result->reason = "concat: string too large";
         return;
     }
     size_t textLength = len1 + len2;
     if (textLength == SIZE_MAX) {
-        *out_data = NULL;
-        *out_capacity = 0;
-        *out_reason = "concat: string too large";
+        result->reason = "concat: string too large";
         return;
     }
     char *data = malloc(textLength + 1);
     if (data == NULL) {
-        *out_data = NULL;
-        *out_capacity = 0;
-        *out_reason = "concat: malloc failed";
+        result->reason = "concat: malloc failed";
         return;
     }
     memcpy(data, str1, len1);
     memcpy(data + len1, str2, len2);
     data[textLength] = '\0';
-    *out_data = data;
-    *out_capacity = 1;
-    *out_reason = "";
+    result->has_value = 1;
+    result->value = data;
+    result->capacity = 1;
+    result->reason = "";
 }
 
 int32_t glue_string_length(const char *val) {
@@ -52,22 +56,21 @@ int32_t glue_string_length(const char *val) {
     return length > INT32_MAX ? -1 : (int32_t)length;
 }
 
-void glue_to_upper(char **out_data, size_t *out_capacity, const char **out_reason, const char *str) {
-    if (out_data == NULL || out_capacity == NULL || out_reason == NULL) {
+void glue_to_upper(GlueOwnedString *result, const char *str) {
+    if (result == NULL) {
         return;
     }
+    result->has_value = 0;
+    result->value = NULL;
+    result->capacity = 0;
+    result->reason = "toUpper: malloc failed";
     if (str == NULL) {
-        *out_data = NULL;
-        *out_capacity = 0;
-        *out_reason = "toUpper: string is empty";
+        result->reason = "toUpper: string is empty";
         return;
     }
     size_t length = strlen(str) + 1;
     char *data = malloc(length);
     if (data == NULL) {
-        *out_data = NULL;
-        *out_capacity = 0;
-        *out_reason = "toUpper: malloc failed";
         return;
     }
     memcpy(data,str,length);
@@ -78,29 +81,29 @@ void glue_to_upper(char **out_data, size_t *out_capacity, const char **out_reaso
         }
     }
 
-    *out_data = data;
-    *out_capacity = 1;
-    *out_reason = "";
+    result->has_value = 1;
+    result->value = data;
+    result->capacity = 1;
+    result->reason = "";
 
 }
 
 
-void glue_to_lower(char **out_data, size_t *out_capacity, const char **out_reason, const char *str) {
-    if (out_data == NULL || out_capacity == NULL || out_reason == NULL) {
+void glue_to_lower(GlueOwnedString *result, const char *str) {
+    if (result == NULL) {
         return;
     }
+    result->has_value = 0;
+    result->value = NULL;
+    result->capacity = 0;
+    result->reason = "toLower: malloc failed";
     if (str == NULL) {
-        *out_data = NULL;
-        *out_capacity = 0;
-        *out_reason = "toUpper: string is empty";
+        result->reason = "toLower: string is empty";
         return;
     }
     size_t length = strlen(str) + 1;
     char *data = malloc(length);
     if (data == NULL) {
-        *out_data = NULL;
-        *out_capacity = 0;
-        *out_reason = "toUpper: malloc failed";
         return;
     }
     memcpy(data,str,length);
@@ -111,9 +114,10 @@ void glue_to_lower(char **out_data, size_t *out_capacity, const char **out_reaso
         }
     }
 
-    *out_data = data;
-    *out_capacity = 1;
-    *out_reason = "";
+    result->has_value = 1;
+    result->value = data;
+    result->capacity = 1;
+    result->reason = "";
 
 }
 

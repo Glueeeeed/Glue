@@ -31,7 +31,8 @@ export default defineConfig({
             { text: 'String Library', link: '/guide/str-library' },
             { text: 'Null Safety & Type Narrowing', link: '/guide/null-safety' },
             { text: 'Pointers', link: '/guide/pointers' },
-            { text: 'Memory Management', link: '/guide/alloc' }
+            { text: 'Memory Management', link: '/guide/alloc' },
+            { text: 'C Interoperability', link: '/guide/c-abi' }
           ]
         }
       ],

@@ -74,6 +74,8 @@ func int main() {
 
 This visibility rule does not change how the external function is linked. `nativeDouble` still refers to an implementation provided outside Glue, such as a function in a linked C file.
 
+For the C representation of Glue parameters and results, see [C interoperability](c-abi.md).
+
 Pass extra arguments to the native linker with the repeatable `--link-arg` compiler option. For example, link a program against `libsodium` with:
 
 ```sh

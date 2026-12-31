@@ -106,67 +106,7 @@ func int main() {
 
 ## Passing Pointers to External C Functions
 
-An external function can accept a pointer directly. Glue passes it as an address, following the platform's C calling rules. Glue does not track who owns the memory, its bounds, or whether the pointer can be null. Declare the function in an imported Glue module and provide its matching C source:
-
-```c
-// In the Glue module:
-externo func set_value(Ptr<int> value);
-
-// In the matching C source:
-#include <stdint.h>
-void set_value(int32_t *value) {
-    *value = 42;
-}
-```
-
-For `Ptr<string>`, the C parameter is `char **` because Glue strings use `char *`. For `Ptr<Ptr<int>>`, use `int32_t **`. For numbers, use C types with the matching width, such as `int8_t *`, `int16_t *`, `int32_t *`, and `int64_t *`.
-
-### Passing Nullable Pointers to C
-
-`NuloPtr<T>` crosses the C boundary as a pointer to a nullable-value structure, not as a raw `T *`. Define a matching structure in C and declare the Glue parameter with `NuloPtr<T>`:
-
-```c
-#include <stddef.h>
-#include <stdint.h>
-
-typedef struct {
-    uint8_t has_value;
-    void *value;
-    const char *reason;
-} GlueNullablePtr;
-
-void inspect_pointer(const GlueNullablePtr *pointer) {
-    if (pointer == NULL || !pointer->has_value) {
-        return; // Glue value was nulo
-    }
-
-    int32_t *value = (int32_t *)pointer->value;
-    *value = 42;
-}
-```
-
-```c
-externo func void inspect_pointer(NuloPtr<int> pointer);
-```
-
-Check `has_value` before using `value`. For `NuloPtr<int>`, `value` points to an `int32_t`. For `NuloPtr<string>`, it points to a Glue string variable, so cast it to `char **`. When `has_value` is nonzero, `value` must point to a valid object of the matching type.
-
-A nullable pointer returned from C uses a hidden output parameter at the start of the C function's parameter list. Reuse the `GlueNullablePtr` definition above:
-
-```c
-void find_pointer(GlueNullablePtr *result, int32_t key) {
-    static int32_t stored_value = 42;
-    result->has_value = key == 0 ? 0 : 1;
-    result->value = result->has_value ? &stored_value : NULL;
-    result->reason = "";
-}
-```
-
-```c
-externo func NuloPtr<int> find_pointer(int key);
-```
-
-Keep the returned value valid for as long as Glue may use the pointer. Do not return the address of a local C variable. See [Nullable values in C `externo` functions](null-safety.md#nullable-values-in-c-externo-functions) for the shared structure and return rules.
+An `externo` function can accept a `Ptr<T>` directly as a C pointer. A nullable pointer such as `NuloPtr<T>` uses a C structure instead. Glue does not track pointer ownership, lifetime, or bounds. See [C interoperability](c-abi.md) for the C type of each pointer, the nullable pointer structure, and parameter and return rules.
 
 ::: warning
 
